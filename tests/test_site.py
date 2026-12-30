@@ -1,0 +1,93 @@
+"""완성된 홈페이지 점검 (python build.py 다음에 실행).  python tests/test_site.py"""
+import json
+import re
+import sys
+import unittest
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from build import OUT  # noqa: E402
+
+PAGES = [p for p in OUT.rglob("*.html") if "admin" not in p.parts]
+
+
+class Doc(HTMLParser):
+    def __init__(self, text):
+        super().__init__()
+        self.tags = []
+        self.feed(text)
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, dict(attrs)))
+
+
+def exists(url):
+    p = OUT / unquote(urlsplit(url).path).lstrip("/")
+    return (p / "index.html").is_file() if url.split("?")[0].split("#")[0].endswith("/") else p.is_file()
+
+
+class Site(unittest.TestCase):
+    def setUp(self):
+        self.docs = {p.relative_to(OUT).as_posix(): p.read_text(encoding="utf-8") for p in PAGES}
+        self.real = {k: v for k, v in self.docs.items() if "site.css" in v}
+
+    def test_internal_links_and_files(self):
+        bad = [(k, a.get(n)) for k, v in self.docs.items() for _, a in Doc(v).tags for n in ("href", "src")
+               if (a.get(n) or "").startswith("/") and not exists(a[n])]
+        self.assertEqual(bad, [])
+
+    def test_structure(self):
+        self.assertGreaterEqual(len(self.real), 26)
+        for k, v in self.real.items():
+            tags = Doc(v).tags
+            with self.subTest(k):
+                self.assertEqual(sum(t == "h1" for t, _ in tags), 1)
+                self.assertTrue(all(a.get("alt") for t, a in tags if t == "img"))
+                self.assertNotIn(" style=", v)
+                lv = [int(t[1]) for t, _ in tags if re.fullmatch("h[1-4]", t)]
+                self.assertTrue(all(b - a <= 1 for a, b in zip(lv, lv[1:])), lv)
+
+    def test_titles_and_descriptions_are_unique(self):
+        for pat in (r"<title>(.*?)</title>", r'<meta name="description" content="(.*?)"'):
+            got = [re.search(pat, v)[1] for k, v in self.real.items() if k != "404.html"]
+            self.assertEqual(len(got), len(set(got)))
+
+    def test_no_internal_notes(self):
+        for k, v in self.docs.items():
+            for word in ("확인 필요", "TODO", "초안", "ACCOUNT"):
+                self.assertNotIn(word, v, k)
+
+    def test_old_addresses(self):
+        m = json.loads((OUT / "old-links.json").read_text(encoding="utf-8"))
+        for u in [*m["posts"].values(), *m["boards"].values()]:
+            self.assertTrue(exists(u), u)
+        self.assertEqual(len(m["posts"]), 6)
+        for old in ("ab01", "ab05", "rg01"):
+            self.assertTrue(exists(f"/page/{old}/"))
+        self.assertTrue(exists("/public/download/입회신청서_2026년기준.docx"))
+
+    def test_certification_notice(self):
+        v = self.docs["certification/rules/index.html"]
+        for f in ("certification-criteria-20251015.pdf", "certification-regulation-20250509.pdf"):
+            self.assertIn(f, v)
+        for word in ("800,000원", "2,728,000원", "이의신청", "공평성 보장 방침"):
+            self.assertIn(word, v)
+        self.assertFalse([k for k, d in self.docs.items() if "심의위원회" in d])
+
+    def test_members_only_data_is_not_public(self):
+        """저장소와 완성된 홈페이지 어디에도 회원 전용 자료 파일이 없어야 한다."""
+        root = Path(__file__).resolve().parent.parent
+        names = [p.name for d in (root / "content", root / "static", root / "member") for p in d.rglob("*") if p.is_file()]
+        self.assertFalse([n for n in names if re.search("정관|명부|회원사|임원|인증업체|bylaws", n)])
+        if "members/area/index.html" not in self.docs:
+            self.assertFalse((OUT / "member.js").exists())
+
+    def test_sitemap(self):
+        locs = re.findall("<loc>https://cork.or.kr(.*?)</loc>", (OUT / "sitemap.xml").read_text(encoding="utf-8"))
+        self.assertTrue(locs and all(exists(u) for u in locs))
+
+
+if __name__ == "__main__":
+    unittest.main()

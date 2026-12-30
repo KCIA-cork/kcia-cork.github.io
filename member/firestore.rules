@@ -1,0 +1,57 @@
+rules_version = '2';
+// 한국코르크산업협회 회원 전용 자료의 열람 권한.
+// Firebase 콘솔 > Firestore Database > 규칙 에 그대로 붙여 넣고 [게시]를 누른다.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function memberPath() {
+      return /databases/$(database)/documents/members/$(request.auth.uid);
+    }
+    // 정관은 승인된 회원 모두, 나머지는 그 자료의 권한을 받은 회원만
+    function canRead(item) {
+      return isAdmin() || (signedIn() && exists(memberPath())
+        && get(memberPath()).data.approved == true
+        && (item == 'bylaws' || item in get(memberPath()).data.access));
+    }
+
+    // 관리자는 Firebase 콘솔에서만 지정한다
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    match /members/{uid} {
+      allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow list: if isAdmin();
+      // 본인은 승인도 권한도 없는 상태로만 신청할 수 있다
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['company', 'name', 'email', 'approved', 'access', 'applied'])
+        && request.resource.data.keys().hasAll(['company', 'name', 'email', 'approved', 'access'])
+        && request.resource.data.approved == false
+        && request.resource.data.access == []
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.company is string
+        && request.resource.data.company.size() > 0 && request.resource.data.company.size() <= 80
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approved', 'access']);
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
+    }
+
+    match /library/{item} {
+      allow get: if canRead(item);
+      allow list: if isAdmin();
+      allow write: if isAdmin();
+      match /parts/{part} {
+        allow get: if canRead(item);
+        allow list, write: if isAdmin();
+      }
+    }
+  }
+}

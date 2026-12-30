@@ -1,0 +1,224 @@
+# 홈페이지 관리자 화면 설정. ACCOUNT/REPOSITORY 는 게시할 때 자동으로 바뀐다.
+backend:
+  name: github
+  repo: ACCOUNT/REPOSITORY
+  branch: main
+  auth_methods: [token]
+site_url: https://cork.or.kr
+logo: { src: /images/logo.png }
+media_folder: static/uploads
+public_folder: /uploads
+media_libraries:
+  default:
+    config:
+      max_file_size: 20000000
+      slugify_filename: true
+
+x-files: &files
+  name: files
+  label: 첨부파일
+  label_singular: 첨부파일
+  widget: list
+  required: false
+  fields:
+    - { name: name, label: 화면에 보일 이름, widget: string }
+    - { name: file, label: 파일, widget: file }
+x-body: &body
+  name: body
+  label: 본문
+  widget: markdown
+  required: false
+  buttons: [bold, italic, link, heading-two, heading-three, bulleted-list, numbered-list, quote]
+  editor_components: [image]
+
+collections:
+  - name: notice
+    label: 공지사항
+    label_singular: 공지사항 글
+    folder: content/notice
+    create: true
+    extension: md
+    format: json-frontmatter
+    slug: "{{year}}-{{month}}-{{day}}-{{uuid_short}}"
+    summary: "{{title}} ({{date}})"
+    sortable_fields: [date, title]
+    fields:
+      - { name: title, label: 제목, widget: string }
+      - { name: date, label: 날짜, widget: datetime, type: date, format: YYYY-MM-DD, default: "{{now}}" }
+      - { name: pinned, label: 목록 맨 위에 고정, widget: boolean, default: false, required: false }
+      - { name: draft, label: "임시 글 (켜 두면 홈페이지에 보이지 않지만, 저장소에서는 누구나 볼 수 있음)", widget: boolean, default: false, required: false }
+      - { name: old_id, label: 예전 글 번호, widget: hidden }
+      - *files
+      - *body
+  - name: trends
+    label: 산업동향
+    label_singular: 산업동향 글
+    folder: content/trends
+    create: true
+    extension: md
+    format: json-frontmatter
+    slug: "{{year}}-{{month}}-{{day}}-{{uuid_short}}"
+    summary: "{{title}} ({{date}})"
+    sortable_fields: [date, title]
+    fields:
+      - { name: title, label: 제목, widget: string }
+      - { name: date, label: 날짜, widget: datetime, type: date, format: YYYY-MM-DD, default: "{{now}}" }
+      - { name: pinned, label: 목록 맨 위에 고정, widget: boolean, default: false, required: false }
+      - { name: draft, label: "임시 글 (켜 두면 홈페이지에 보이지 않지만, 저장소에서는 누구나 볼 수 있음)", widget: boolean, default: false, required: false }
+      - { name: old_id, label: 예전 글 번호, widget: hidden }
+      - *files
+      - *body
+  - name: resources
+    label: 자료실
+    label_singular: 자료실 글
+    folder: content/resources
+    create: true
+    extension: md
+    format: json-frontmatter
+    slug: "{{year}}-{{month}}-{{day}}-{{uuid_short}}"
+    summary: "{{title}} ({{date}})"
+    sortable_fields: [date, title]
+    fields:
+      - { name: title, label: 제목, widget: string }
+      - { name: date, label: 날짜, widget: datetime, type: date, format: YYYY-MM-DD, default: "{{now}}" }
+      - { name: pinned, label: 목록 맨 위에 고정, widget: boolean, default: false, required: false }
+      - { name: draft, label: "임시 글 (켜 두면 홈페이지에 보이지 않지만, 저장소에서는 누구나 볼 수 있음)", widget: boolean, default: false, required: false }
+      - { name: old_id, label: 예전 글 번호, widget: hidden }
+      - *files
+      - *body
+  - name: pages
+    label: 안내 페이지
+    files:
+      - name: greeting
+        label: 인사말
+        file: content/pages/greeting.md
+        format: json-frontmatter
+        fields: &pagefields
+          - { name: title, label: 제목, widget: string }
+          - { name: lead, label: 제목 아래 한 줄 설명, widget: string, required: false }
+          - { name: description, label: 검색 결과에 보일 설명, widget: text }
+          - { name: url, label: 주소, widget: hidden }
+          - { name: lang, label: 언어, widget: hidden }
+          - { name: special, label: 특수 화면, widget: hidden }
+          - { name: image, label: 사진, widget: image, required: false }
+          - { name: image_alt, label: 사진 설명, widget: string, required: false }
+          - *files
+          - *body
+      - name: business
+        label: 주요 사업
+        file: content/pages/business.md
+        format: json-frontmatter
+        fields: *pagefields
+      - name: join
+        label: 회원 가입 안내
+        file: content/pages/join.md
+        format: json-frontmatter
+        fields: *pagefields
+      - name: documents
+        label: 증명서·확인서 발급 안내
+        file: content/pages/documents.md
+        format: json-frontmatter
+        fields: *pagefields
+      - name: certification
+        label: 단체표준인증
+        file: content/pages/certification.md
+        format: json-frontmatter
+        fields: *pagefields
+      - name: cork
+        label: 코르크 이야기
+        file: content/pages/cork.md
+        format: json-frontmatter
+        fields: *pagefields
+      - name: location
+        label: 오시는 길
+        file: content/pages/location.md
+        format: json-frontmatter
+        fields: *pagefields
+      - name: organization
+        label: 조직도
+        file: content/pages/organization.md
+        format: json-frontmatter
+        fields: *pagefields
+      - name: privacy
+        label: 개인정보처리방침
+        file: content/pages/privacy.md
+        format: json-frontmatter
+        fields: *pagefields
+      - name: english
+        label: 영문 소개
+        file: content/pages/english.md
+        format: json-frontmatter
+        fields: *pagefields
+  - name: settings
+    label: 기본 정보·첫 화면
+    files:
+      - name: site
+        label: 연락처와 첫 화면 문구
+        file: content/site.json
+        format: json
+        fields:
+          - { name: name, label: 협회명, widget: string }
+          - { name: name_en, label: 영문 협회명, widget: string }
+          - { name: url, label: 홈페이지 주소, widget: hidden }
+          - { name: description, label: 검색 결과에 보일 설명, widget: text }
+          - { name: address, label: 주소, widget: string }
+          - { name: phone, label: 전화, widget: string }
+          - { name: fax, label: 팩스, widget: string }
+          - { name: email, label: 이메일, widget: string }
+          - { name: chair, label: 협회장, widget: string }
+          - { name: biz_no, label: 사업자등록번호, widget: string }
+          - { name: google_verification, label: 구글 확인 코드, widget: hidden }
+          - name: banner
+            label: 맨 위 알림 띠
+            widget: object
+            fields:
+              - { name: show, label: 보이기, widget: boolean, default: false, required: false }
+              - { name: text, label: 문구, widget: string, required: false }
+              - { name: link, label: "연결 주소 (예: /notice/)", widget: string, required: false, pattern: ['^(https?://|/)', 'https:// 또는 /로 시작해 주세요'] }
+          - name: home
+            label: 첫 화면 문구
+            widget: object
+            fields:
+              - { name: title, label: 큰 제목, widget: text }
+              - { name: lead, label: 설명, widget: text }
+              - name: works
+                label: 협회가 하는 일
+                widget: list
+                min: 4
+                max: 4
+                fields:
+                  - { name: title, label: 제목, widget: string }
+                  - { name: text, label: 설명, widget: text }
+              - { name: join_title, label: 가입 안내 제목, widget: string }
+              - { name: join_text, label: 가입 안내 설명, widget: text }
+              - { name: cert_title, label: 인증 안내 제목, widget: string }
+              - { name: cert_text, label: 인증 안내 설명, widget: text }
+          - name: links
+            label: 관련 기관
+            widget: list
+            fields:
+              - { name: name, label: 이름, widget: string }
+              - { name: url, label: 주소, widget: string, pattern: ['^https?://', 'https://로 시작해 주세요'] }
+          - name: board_descriptions
+            label: 게시판 설명 (검색용)
+            widget: object
+            fields:
+              - { name: notice, label: 공지사항, widget: text }
+              - { name: trends, label: 산업동향, widget: text }
+              - { name: resources, label: 자료실, widget: text }
+      - name: history
+        label: 연혁
+        file: content/history.json
+        format: json
+        fields:
+          - name: years
+            label: 연도
+            widget: list
+            fields:
+              - { name: year, label: 연도, widget: string, pattern: ['^\d{4}$', '네 자리 숫자로 적어 주세요'] }
+              - name: events
+                label: 내용
+                widget: list
+                fields:
+                  - { name: month, label: 월, widget: number, value_type: int, min: 1, max: 12 }
+                  - { name: text, label: 내용, widget: text }

@@ -1,0 +1,487 @@
+"""한국코르크산업협회 홈페이지 생성기.
+
+content/ 의 글과 static/ 의 파일을 읽어 완성된 홈페이지를 만든다.
+파이썬 기본 기능만 쓰므로 따로 설치할 것이 없다.   사용법: python build.py
+"""
+import html
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parent
+# 협회 PC에서는 OneDrive가 결과 폴더를 잠그므로 임시 폴더에 만든다
+OUT = ROOT / "_site" if os.environ.get("GITHUB_ACTIONS") else Path(tempfile.gettempdir()) / "kcia-homepage-preview"
+esc = lambda s: html.escape(str(s if s is not None else ""), quote=True)
+
+NAV = [
+    ("협회 소개", [("인사말", "/about/greeting/"), ("주요 사업", "/about/business/"), ("연혁", "/about/history/"),
+                ("조직도", "/about/organization/"), ("오시는 길", "/about/location/")]),
+    ("회원", [("회원 가입 안내", "/members/join/"), ("증명서·확인서 발급 안내", "/members/documents/")]),
+    ("단체표준인증", [("인증 신청 안내", "/certification/"), ("인증심사기준·규정 공고", "/certification/rules/")]),
+    ("코르크 이야기", "/cork/"),
+    ("소식·자료", [("공지사항", "/notice/"), ("산업동향", "/trends/"), ("자료실", "/resources/")]),
+]
+BOARDS = {"notice": "공지사항", "trends": "산업동향", "resources": "자료실"}
+# 예전 홈페이지(10page) 주소 → 새 주소
+OLD_PAGES = {"ab01": "/about/greeting/", "ab02": "/about/business/", "ab03": "/about/history/",
+             "ab04": "/about/organization/", "ab05": "/about/location/", "rg00": "/members/join/",
+             "rg01": "/members/join/", "me01": "/about/organization/"}
+
+
+# 회원 로그인(Firebase) 주소. 시험할 때만 KCIA_MEMBER_TEST 로 바꾼다
+SERVERS = {"auth": "https://identitytoolkit.googleapis.com", "token": "https://securetoken.googleapis.com",
+           "store": "https://firestore.googleapis.com"}
+WARNINGS = []
+
+
+def warn(msg):
+    WARNINGS.append(msg)
+    print(f"::warning::{msg}" if os.environ.get("GITHUB_ACTIONS") else f"주의: {msg}")
+
+
+# ---------- 글 읽기 ----------
+def read_entry(path):
+    """맨 앞의 JSON 머리말과 그 아래 본문을 나눈다."""
+    text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").lstrip()
+    if not text.startswith("{"):
+        raise ValueError(f"{path.name}: 머리말({{ ... }})이 없습니다")
+    meta, end = json.JSONDecoder().raw_decode(text)
+    return meta, text[end:].strip()
+
+
+def load_posts(board):
+    posts = []
+    for p in (ROOT / "content" / board).glob("*.md"):
+        # 글 하나가 잘못돼도 나머지 홈페이지는 그대로 만든다
+        try:
+            meta, body = read_entry(p)
+            if meta.get("draft"):
+                continue
+            if not meta.get("title"):
+                raise ValueError("제목이 없습니다")
+            d = datetime.fromisoformat(str(meta["date"])[:10]).date()
+        except (ValueError, KeyError) as e:
+            warn(f"글을 건너뛰었습니다 {board}/{p.name}: {e!r}")
+            continue
+        posts.append({**meta, "date": d, "body": body, "slug": p.stem, "board": board,
+                      "url": f"/{board}/{quote(p.stem)}/"})
+    return sorted(posts, key=lambda x: (bool(x.get("pinned")), x["date"], x["slug"]), reverse=True)
+
+
+# ---------- 마크다운 ----------
+URL = r"(&lt;.+?&gt;|(?:[^()\s]|\([^()\s]*\))+)"
+
+
+def safe_url(u):
+    u = html.unescape(u).strip().strip("<>").replace(" ", "%20")
+    if u.lower().startswith("www."):
+        u = "https://" + u
+    try:
+        ok = u.startswith(("/", "#")) or urlsplit(u).scheme.lower() in ("http", "https", "mailto", "tel")
+    except ValueError:
+        ok = False
+    if not ok:
+        warn(f"잘못된 링크 주소라 연결하지 않았습니다: {u}")
+    return esc(u) if ok else "#"
+
+
+def inline(s):
+    keep = []
+
+    def stash(h):
+        keep.append(h)
+        return f"\x00{len(keep) - 1}\x00"
+
+    def link(m):
+        u = safe_url(m[2])
+        ext = ' target="_blank" rel="noopener"' if u.startswith("http") else ""
+        return stash(f'<a href="{u}"{ext}>') + m[1] + stash("</a>")
+
+    s = re.sub(r"\\([\\`*_{}\[\]()#+\-.!|<>~])", lambda m: stash(esc(m[1])), s)
+    s = esc(s)
+    s = re.sub(r"`([^`]+)`", lambda m: stash(f"<code>{m[1]}</code>"), s)
+    s = re.sub(r"!\[([^\]]*)\]\(" + URL + r"(?:\s+&quot;.*?&quot;)?\)",
+               lambda m: stash(f'<img src="{safe_url(m[2])}" alt="{m[1]}" loading="lazy">'), s)
+    s = re.sub(r"\[([^\]]+)\]\(" + URL + r"(?:\s+&quot;.*?&quot;)?\)", link, s)
+    s = re.sub(r"&lt;(https?://[^\s&]+(?:&amp;[^\s&]+)*)&gt;", r"\1", s)
+    s = re.sub(r"https?://(?:(?!&(?:quot|gt|lt|#x27);)[\w\-./?%&=#:;~+@!$*,])+(?<![.,;:!?])",
+               lambda m: stash(f'<a href="{m[0]}" target="_blank" rel="noopener">{m[0]}</a>'), s, flags=re.A)
+    s = re.sub(r"(?<![\w.@])[\w.+-]+@[\w-]+(?:\.[\w-]+)+",
+               lambda m: stash(f'<a href="mailto:{m[0]}">{m[0]}</a>'), s, flags=re.A)
+    s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
+    s = re.sub(r"(?<![A-Za-z0-9])([*_])(?!\s)(.+?)(?<!\s)\1(?![A-Za-z0-9])", r"<em>\2</em>", s)
+    while "\x00" in s:
+        s = re.sub(r"\x00(\d+)\x00", lambda m: keep[int(m[1])], s)
+    return s
+
+
+LIST = re.compile(r"^(\s*)([-*+]|\d{1,2}[.)])\s+(.*)$")
+BLOCK = re.compile(r"^(#{1,6}\s|>|\s*([-*+]|\d{1,2}[.)])\s+|\||(-{3,}|\*{3,})\s*$)")
+
+
+def render_list(lines):
+    """들여쓰기로 한 단계 이상 중첩된 목록을 만든다."""
+    first = LIST.match(lines[0])
+    base, tag = len(first[1]), "ol" if first[2][0].isdigit() else "ul"
+    items = []
+    for ln in lines:
+        m = LIST.match(ln)
+        if m and len(m[1]) <= base:
+            items.append([m[3], []])
+        elif m or items[-1][1]:
+            items[-1][1].append(ln)
+        else:
+            items[-1][0] += " " + ln.strip()
+    start = re.match(r"\d+", first[2])
+    attr = f' start="{start[0]}"' if start and start[0] != "1" else ""
+    return f"<{tag}{attr}>" + "".join(
+        f"<li>{inline(t)}{render_list(sub) if sub else ''}</li>" for t, sub in items) + f"</{tag}>"
+
+
+def markdown(text):
+    lines, out, i = text.replace("\r\n", "\n").split("\n"), [], 0
+    while i < len(lines):
+        ln = lines[i]
+        if not ln.strip():
+            i += 1
+        elif m := re.match(r"^(#{1,6})\s+(.*?)\s*#*$", ln):
+            n = min(max(len(m[1]), 2), 4)      # h1 은 페이지 제목에만 쓴다
+            out.append(f"<h{n}>{inline(m[2])}</h{n}>")
+            i += 1
+        elif re.match(r"^(-{3,}|\*{3,})\s*$", ln):
+            out.append("<hr>")
+            i += 1
+        elif ln.startswith(">"):
+            q = []
+            while i < len(lines) and lines[i].startswith(">"):
+                q.append(re.sub(r"^>\s?", "", lines[i]))
+                i += 1
+            out.append(f"<blockquote>{markdown(chr(10).join(q))}</blockquote>")
+        elif ln.startswith("|") and i + 1 < len(lines) and re.match(r"^\|[\s:|-]+\|?\s*$", lines[i + 1]):
+            rows = []
+            while i < len(lines) and lines[i].startswith("|"):
+                rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
+                i += 1
+            head = "".join(f'<th scope="col">{inline(c)}</th>' for c in rows[0])
+            body = "".join("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in r) + "</tr>" for r in rows[2:])
+            out.append(f'<div class="table" tabindex="0" role="region" aria-label="표"><table><thead><tr>{head}'
+                       f"</tr></thead><tbody>{body}</tbody></table></div>")
+        elif LIST.match(ln):
+            ordered, block = LIST.match(ln)[2][0].isdigit(), []
+            while i < len(lines):
+                cur, m = lines[i], LIST.match(lines[i])
+                if not cur.strip():
+                    nxt = LIST.match(lines[i + 1]) if i + 1 < len(lines) else None
+                    if not nxt or (not nxt[1] and nxt[2][0].isdigit() != ordered):
+                        break
+                elif m and not m[1] and m[2][0].isdigit() != ordered:
+                    break
+                elif not m and not cur.startswith(" "):
+                    break
+                else:
+                    block.append(cur)
+                i += 1
+            out.append(render_list(block))
+        else:
+            para = [ln]
+            i += 1
+            while i < len(lines) and lines[i].strip() and not BLOCK.match(lines[i]):
+                para.append(lines[i])
+                i += 1
+            # 관리자 화면에서 줄을 바꾸면 화면에서도 줄이 바뀐다
+            out.append("<p>" + "<br>".join(inline(p.rstrip(" \\").strip()) for p in para) + "</p>")
+    return "\n".join(out)
+
+
+# ---------- 화면 틀 ----------
+def menu(url):
+    out = []
+    for name, target in NAV:
+        if isinstance(target, str):
+            cur = ' aria-current="page"' if url == target else ""
+            out.append(f'<li><a class="top" href="{target}"{cur}>{name}</a></li>')
+        else:
+            here = " here" if any(url.startswith(u) for _, u in target) else ""
+            sub = "".join(f'<li><a href="{u}"{" aria-current=page" if url == u else ""}>{n}</a></li>' for n, u in target)
+            out.append(f'<li class="has-sub"><button class="top{here}" type="button" aria-expanded="false">{name}</button>'
+                       f"<ul>{sub}</ul></li>")
+    return "".join(out)
+
+
+def member_config(site):
+    """site.json 의 member 에 프로젝트 정보가 모두 있을 때만 회원 로그인을 켠다."""
+    test = os.environ.get("KCIA_MEMBER_TEST")
+    if test:
+        return {"project": "demo", "key": "test", **{k: test for k in SERVERS}}
+    m = site.get("member") or {}
+    pid, key = str(m.get("project_id") or "").strip(), str(m.get("api_key") or "").strip()
+    if not pid and not key:
+        return None
+    if not re.fullmatch(r"[a-z][a-z0-9-]{4,29}", pid) or not re.fullmatch(r"[\w-]{30,60}", key):
+        warn("회원 로그인을 켜지 않았습니다: 프로젝트 ID와 웹 API 키를 확인하세요")
+        return None
+    if "Firebase" not in (ROOT / "content/pages/privacy.md").read_text(encoding="utf-8"):
+        warn("회원 로그인을 켜지 않았습니다: 개인정보처리방침을 먼저 member/privacy.md 내용으로 바꾸세요")
+        return None
+    return {"project": pid, "key": key, **SERVERS}
+
+
+def member_page(cfg):
+    data = "".join(f' data-{k}="{esc(v)}"' for k, v in cfg.items())
+    return (head("회원 전용 자료", "정관은 승인된 회원이, 회원사 현황과 인증업체현황, 임원 명단은 권한을 받은 회원이 볼 수 있습니다.", "회원")
+            + f'<div class="wrap prose member" id="member"{data}><p id="member-msg" class="notice hide" role="status"></p>'
+            '<div id="member-view" class="member-view"><noscript><p>이 페이지는 자바스크립트를 켜야 이용할 수 있습니다.</p></noscript></div></div>'
+            '<script src="/member.js" defer></script>')
+
+
+def layout(site, url, title, desc, main, lang="ko", image=None, noindex=False, connect=""):
+    name = site["name"]
+    full = f"{name}" if url == "/" else f"{title} | {name}"
+    base = site["url"].rstrip("/")
+    org = {"@context": "https://schema.org", "@type": "Organization", "name": name,
+           "legalName": f"사단법인 {name}", "alternateName": ["KCIA", site["name_en"]], "url": base + "/",
+           "logo": base + "/images/logo.png", "email": site["email"], "telephone": "+82-" + site["phone"].lstrip("0"),
+           "address": {"@type": "PostalAddress", "addressCountry": "KR", "streetAddress": site["address"]}}
+    ld = f'<script type="application/ld+json">{json.dumps(org, ensure_ascii=False).replace("<", chr(92) + "u003c")}</script>' if url == "/" else ""
+    bar = site.get("banner") or {}
+    banner = ""
+    if bar.get("show") and bar.get("text") and lang == "ko":
+        t = esc(bar["text"])
+        banner = f'<div class="banner">{f"""<a href="{safe_url(bar["link"])}">{t}</a>""" if bar.get("link") else t}</div>'
+    robots = '<meta name="robots" content="noindex">' if noindex else f'<link rel="canonical" href="{base}{url}">'
+    verify = f'<meta name="google-site-verification" content="{esc(site["google_verification"])}">' if site.get("google_verification") else ""
+    en = lang == "en"
+    return f"""<!doctype html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; script-src 'self'; connect-src 'self'{connect}; style-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>{esc(full)}</title>
+<meta name="description" content="{esc(desc)}">
+{robots}{verify}
+<meta property="og:type" content="website"><meta property="og:site_name" content="{esc(name)}">
+<meta property="og:title" content="{esc(full)}"><meta property="og:description" content="{esc(desc)}">
+<meta property="og:url" content="{base}{url}"><meta property="og:image" content="{base}{image or '/images/og.jpg'}">
+<link rel="icon" href="/images/favicon.png"><link rel="stylesheet" href="/site.css">
+{ld}
+</head>
+<body>
+<a class="skip" href="#main">{"Skip to content" if en else "본문 바로가기"}</a>
+{banner}
+<header class="site-header"><div class="wrap bar">
+<a class="logo" href="/"><img src="/images/logo.png" width="{site['_logo'][0]}" height="{site['_logo'][1]}" alt="사단법인 한국코르크산업협회 Korea Cork Industry Association"></a>
+<button class="menu-btn" type="button" aria-expanded="false" aria-controls="menu">메뉴</button>
+<nav id="menu" aria-label="주 메뉴"><ul class="menu">{menu(url)}<li><a class="top" href="/en/" lang="en"{' aria-current="page"' if en else ''}>English</a></li></ul></nav>
+</div></header>
+<main id="main" tabindex="-1">
+{main}
+</main>
+<footer class="site-footer"><div class="wrap foot">
+<img src="/images/logo-white.png" width="{site['_logow'][0]}" height="{site['_logow'][1]}" alt="사단법인 한국코르크산업협회" loading="lazy">
+<address>{esc(site['address'])}<br>전화 <a href="tel:{esc(site['phone'])}">{esc(site['phone'])}</a> · 팩스 {esc(site['fax'])} · 이메일 <a href="mailto:{esc(site['email'])}">{esc(site['email'])}</a><br>협회장 {esc(site['chair'])} · 사업자등록번호 {esc(site['biz_no'])}</address>
+<p><a href="/privacy/">개인정보처리방침</a></p>
+<p class="copy">© {esc(site['name_en'])}</p>
+</div></footer>
+<script src="/site.js" defer></script>
+</body></html>
+"""
+
+
+def write(url, text):
+    p = OUT / unquote(url).lstrip("/")
+    if url.endswith("/"):
+        p = p / "index.html"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8", newline="\n")
+
+
+def head(title, lead="", crumb=""):
+    c = f'<p class="crumb">{crumb}</p>' if crumb else ""
+    return f'<div class="page-head"><div class="wrap">{c}<h1>{esc(title)}</h1>{f"<p>{esc(lead)}</p>" if lead else ""}</div></div>'
+
+
+def crumb_for(url):
+    return next((n for n, t in NAV if not isinstance(t, str) and any(url.startswith(u) for _, u in t)), "")
+
+
+def fdate(d):
+    return f'<time datetime="{d.isoformat()}">{d.year}.{d.month:02}.{d.day:02}</time>'
+
+
+def post_list(posts):
+    if not posts:
+        return '<p class="empty">등록된 글이 없습니다.</p>'
+    return '<ul class="posts">' + "".join(
+        f'<li><a href="{p["url"]}">{"<b class=pin>중요</b>" if p.get("pinned") else ""}{esc(p["title"])}</a>{fdate(p["date"])}</li>'
+        for p in posts) + "</ul>"
+
+
+def files_html(files):
+    rows = []
+    for f in files or []:
+        path = f.get("file") or ""
+        if path.startswith(("http://", "https://")):
+            rows.append(f'<li><a href="{safe_url(path)}" target="_blank" rel="noopener">{esc(f.get("name") or path)}</a></li>')
+            continue
+        local = ROOT / "static" / unquote(path).lstrip("/")
+        if not local.is_file():
+            warn(f"첨부파일을 찾을 수 없어 뺐습니다: {path}")
+            continue
+        kb = max(1, round(local.stat().st_size / 1024))
+        size = f"{kb / 1024:.1f}MB" if kb >= 1024 else f"{kb}KB"
+        rows.append(f'<li><a href="{esc(quote(unquote(path)))}" download>{esc(f.get("name") or local.name)}</a>'
+                    f' <span>{local.suffix[1:].upper()} · {size}</span></li>')
+    return f'<section class="files"><h2>내려받기</h2><ul>{"".join(rows)}</ul></section>' if rows else ""
+
+
+def home(site, posts):
+    h = site["home"]
+    works = "".join(f"<li><h3>{esc(w['title'])}</h3><p>{esc(w['text'])}</p></li>" for w in h["works"])
+    links = "".join(f'<li><a href="{safe_url(l["url"])}" target="_blank" rel="noopener">{esc(l["name"])}</a></li>' for l in site["links"])
+    return f"""<section class="hero">
+<div class="hero-text"><p class="eyebrow">사단법인 한국코르크산업협회</p><h1>{esc(h['title']).replace(chr(10), '<br>')}</h1><p class="lead">{esc(h['lead'])}</p>
+<p class="actions"><a class="btn" href="/members/join/">회원 가입 안내</a><a class="more" href="/certification/">단체표준인증 안내</a></p></div>
+<img src="/images/hero.jpg" width="1600" height="1200" alt="껍질을 벗겨 붉은 속살이 드러난 코르크참나무 줄기와 그 뒤로 이어진 숲" fetchpriority="high">
+</section>
+<section class="wrap block"><h2>협회가 하는 일</h2><ul class="works">{works}</ul><p><a class="more" href="/about/business/">주요 사업 자세히 보기</a></p></section>
+<section class="tint"><div class="wrap block news">
+<div><h2>공지사항</h2>{post_list(posts['notice'][:4])}<p><a class="more" href="/notice/">공지사항 전체 보기</a></p></div>
+<div><h2>산업동향</h2>{post_list(posts['trends'][:4])}<p><a class="more" href="/trends/">산업동향 전체 보기</a></p></div>
+</div></section>
+<section class="wrap block split"><img src="/images/stack.jpg" width="1200" height="900" loading="lazy" alt="수확한 코르크 껍질을 길게 쌓아 둔 야적장">
+<div><h2>{esc(h['join_title'])}</h2><p>{esc(h['join_text'])}</p><p><a class="more" href="/members/join/">가입 자격과 절차 보기</a></p>
+<h2>{esc(h['cert_title'])}</h2><p>{esc(h['cert_text'])}</p><p><a class="more" href="/certification/">인증 신청 방법 보기</a></p></div></section>
+<nav class="wrap related" aria-label="관련 기관"><h2>관련 기관</h2><ul>{links}</ul></nav>"""
+
+
+def history(site):
+    data = json.loads((ROOT / "content/history.json").read_text(encoding="utf-8"))["years"]
+    out = ""
+    for y in sorted(data, key=lambda y: -int(y["year"])):
+        li = "".join(f"<li><b>{int(e['month'])}월</b><span>{esc(e['text'])}</span></li>" for e in y["events"])
+        out += f'<section><h2>{esc(y["year"])}</h2><ul>{li}</ul></section>'
+    return f'<div class="history">{out}</div>'
+
+
+def orgchart(site):
+    return """<div class="org" role="group" aria-label="협회 조직도">
+<p class="o1">협회장</p><div class="o2"><p>전무이사</p><ul><li>단체표준심사위원회</li><li>인증위원회</li><li>공평성위원회</li></ul></div><ul class="o3"><li>인증팀</li><li>관리팀</li></ul></div>
+<h2>위원회의 역할</h2><dl class="info roles"><dt>단체표준심사위원회</dt><dd>단체표준의 제정·개정·폐지와 적합 여부 확인을 심의·의결합니다.</dd>
+<dt>인증위원회</dt><dd>인증의 승인·유지·정지·취소와 인증심사기준의 제정·개정을 심의·의결합니다.</dd>
+<dt>공평성위원회</dt><dd>인증업무의 공평성 방침과 위험 예방에 관한 사항을 심의·의결합니다.</dd></dl>
+<p>세 위원회의 구성과 역할은 <a href="/certification/rules/">단체표준 인증업무규정</a> 제5조, 제19조, 제20조에 따릅니다.</p>"""
+
+
+def location(site):
+    q = quote(re.split(r"[,，]", site["address"])[0])
+    return f"""<dl class="info"><dt>주소</dt><dd>{esc(site['address'])}</dd><dt>전화</dt><dd><a href="tel:{esc(site['phone'])}">{esc(site['phone'])}</a></dd>
+<dt>팩스</dt><dd>{esc(site['fax'])}</dd><dt>이메일</dt><dd><a href="mailto:{esc(site['email'])}">{esc(site['email'])}</a></dd></dl>
+<p class="actions"><a class="btn" href="https://map.naver.com/p/search/{q}" target="_blank" rel="noopener">네이버 지도에서 보기</a><a class="more" href="https://map.kakao.com/?q={q}" target="_blank" rel="noopener">카카오맵에서 보기</a></p>"""
+
+
+SPECIAL = {"history": history, "orgchart": orgchart, "location": location}
+
+
+def redirect(target):
+    return (f'<!doctype html><html lang="ko"><meta charset="utf-8"><title>페이지가 이동했습니다</title><meta name="robots" content="noindex">'
+            f'<meta http-equiv="refresh" content="0;url={target}"><p>페이지가 이동했습니다. <a href="{target}">새 페이지로 가기</a></p></html>')
+
+
+def build():
+    from imgsize import size
+    site = json.loads((ROOT / "content/site.json").read_text(encoding="utf-8"))
+    # 윈도우에서 폴더 삭제가 막히는 일이 있어 폴더는 두고 파일만 새로 쓴다
+    for f in list(OUT.rglob("*")):
+        if f.is_file():
+            f.chmod(0o666)
+            f.unlink()
+    for f in (ROOT / "static").rglob("*"):
+        if f.is_file():
+            dst = OUT / f.relative_to(ROOT / "static")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, dst)
+    for k, f in (("_logo", "logo.png"), ("_logow", "logo-white.png")):
+        w, h = size(ROOT / "static/images" / f)
+        site[k] = (220, round(h * 220 / w))
+    member = member_config(site)
+    links = NAV[1][1]
+    links[:] = [x for x in links if x[1] != "/members/area/"] + ([("회원 전용 자료", "/members/area/")] if member else [])
+    posts = {b: load_posts(b) for b in BOARDS}
+    urls = []
+
+    def page(url, title, desc, main, **kw):
+        write(url, layout(site, url, title, desc, main, **kw))
+        if not kw.get("noindex"):
+            urls.append((url, kw.get("mod")))
+
+    write("/", layout(site, "/", site["name"], site["description"], home(site, posts)))
+    urls.append(("/", None))
+
+    for p in sorted((ROOT / "content/pages").glob("*.md")):
+        m, body = read_entry(p)
+        url, lang = m["url"], m.get("lang") or "ko"
+        img = f'<img class="figure" src="{esc(m["image"])}" alt="{esc(m.get("image_alt", ""))}">' if m.get("image") else ""
+        inner = img + markdown(body) + (SPECIAL[m["special"]](site) if m.get("special") else "") + files_html(m.get("files"))
+        page(url, m["title"], m["description"], head(m["title"], m.get("lead", ""), crumb_for(url))
+             + f'<article class="wrap prose {esc(p.stem)}">{inner}</article>', lang=lang)
+
+    for b, name in BOARDS.items():
+        page(f"/{b}/", name, site["board_descriptions"][b],
+             head(name, "", crumb_for(f"/{b}/")) + f'<div class="wrap prose wide">{post_list(posts[b])}</div>')
+        for p in posts[b]:
+            text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", markdown(p["body"]))).strip()
+            main = (f'<div class="page-head"><div class="wrap"><p class="crumb">{name}</p><h1>{esc(p["title"])}</h1><p>{fdate(p["date"])}</p></div></div>'
+                    f'<article class="wrap prose">{markdown(p["body"])}{files_html(p.get("files"))}<p class="back"><a class="btn line" href="/{b}/">목록으로</a></p></article>')
+            page(p["url"], p["title"], html.unescape(text)[:110] or p["title"], main)
+
+    if member:
+        hosts = " " + " ".join(sorted({member[k] for k in SERVERS}))
+        write("/members/area/", layout(site, "/members/area/", "회원 전용 자료", "한국코르크산업협회 회원 전용 자료입니다. 로그인한 뒤 이용할 수 있습니다.",
+                                       member_page(member), noindex=True, connect=hosts))
+    else:
+        (OUT / "member.js").unlink()
+    write("/404.html", layout(site, "/404.html", "페이지를 찾을 수 없습니다", "페이지를 찾을 수 없습니다",
+          head("페이지를 찾을 수 없습니다", "주소가 바뀌었거나 없어진 페이지입니다.")
+          + '<div class="wrap prose"><p><a class="btn" href="/">첫 화면으로 가기</a></p></div>', noindex=True))
+
+    for old, new in OLD_PAGES.items():
+        write(f"/page/{old}/", redirect(new))
+    write("/member/login/", redirect("/members/area/" if member else "/"))
+    old_posts = {str(p["old_id"]): p["url"] for b in posts.values() for p in b if p.get("old_id")}
+    write("/old-links.json", json.dumps({"posts": old_posts, "boards": {
+        "bd01": "/notice/", "bd02": "/trends/", "bd03": "/resources/", "ct01": "/certification/",
+        "ct02": "/certification/", "me02": "/members/join/", "rg02": "/members/join/", "rg03": "/members/join/"}}))
+    for u in ("/board/list/", "/board/view/"):
+        write(u, redirect("/notice/").replace('<meta http-equiv="refresh" content="0;url=/notice/">', '<script src="/old-links.js"></script>'))
+
+    base = site["url"].rstrip("/")
+    write("/sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+          + "".join(f"<url><loc>{base}{u}</loc></url>" for u, _ in urls) + "</urlset>\n")
+    write("/robots.txt", f"User-agent: *\nDisallow: /admin/\nSitemap: {base}/sitemap.xml\n")
+    # 예전 신청서 내려받기 주소 유지
+    for ext in ("docx", "pdf"):
+        dst = OUT / "public/download" / f"입회신청서_2026년기준.{ext}"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / f"static/files/membership-application-2026.{ext}", dst)
+    # 관리자 화면이 저장할 저장소 이름은 GitHub가 알려 준 값을 쓴다
+    cfg = OUT / "admin/config.yml"
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace("ACCOUNT/REPOSITORY", os.environ.get("GITHUB_REPOSITORY", "ACCOUNT/REPOSITORY")), encoding="utf-8")
+    return urls
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        print(f"완료: {len(build())}쪽을 만들었습니다. {OUT}")
+        if WARNINGS and os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                f.write("warnings=yes\n")
+    except (ValueError, KeyError, json.JSONDecodeError) as e:
+        sys.exit(f"홈페이지를 만들지 못했습니다: {e!r}")
