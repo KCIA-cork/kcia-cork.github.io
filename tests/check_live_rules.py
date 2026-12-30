@@ -16,10 +16,11 @@ for method, path in [("GET", p) for p in ("members", "admins", "library", "libra
     req = urllib.request.Request(base + path, method=method, headers={"Content-Type": "application/json"},
                                  data=b'{"fields":{}}' if method == "PATCH" else None)
     try:
-        code = urllib.request.urlopen(req, timeout=15).status
+        code, body = urllib.request.urlopen(req, timeout=15).status, ""
     except urllib.error.HTTPError as e:
-        code = e.code
-    ok = code == 403
+        code, body = e.code, e.read().decode("utf-8", "replace")
+    # 데이터베이스를 만들기 전에도 403이 나오므로, 규칙이 막은 응답인지 문구까지 본다.
+    ok = code == 403 and "Missing or insufficient permissions" in body
     bad += not ok
     print("막힘" if ok else "위험", code, method, path)
-sys.exit("규칙을 다시 게시해야 합니다." if bad else 0)
+sys.exit("데이터베이스와 규칙 게시 상태를 확인해야 합니다." if bad else 0)
