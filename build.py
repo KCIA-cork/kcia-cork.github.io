@@ -380,6 +380,8 @@ def layout(site, url, title, desc, main, lang="ko", image=None, noindex=False, c
     robots = '<meta name="robots" content="noindex">' if noindex else f'<link rel="canonical" href="{base}{url}">'
     verify = f'<meta name="google-site-verification" content="{esc(site["google_verification"])}">' if site.get("google_verification") else ""
     en = lang == "en"
+    front = url == "/"
+    logo, (logo_w, logo_h) = ("logo-white.png", site["_logow"]) if front else ("logo.png", site["_logo"])
     return f"""<!doctype html>
 <html lang="{lang}">
 <head>
@@ -395,11 +397,11 @@ def layout(site, url, title, desc, main, lang="ko", image=None, noindex=False, c
 <link rel="icon" href="/images/favicon.png"><link rel="stylesheet" href="/site.css">
 {ld}
 </head>
-<body>
+<body{' class="home"' if front else ""}>
 <a class="skip" href="#main">{"Skip to content" if en else "본문 바로가기"}</a>
 {banner}
 <header class="site-header"><div class="wrap bar">
-<a class="logo" href="/"><img src="/images/logo.png" width="{site['_logo'][0]}" height="{site['_logo'][1]}" alt="사단법인 한국코르크산업협회 Korea Cork Industry Association"></a>
+<a class="logo" href="/"><img src="/images/{logo}" width="{logo_w}" height="{logo_h}" alt="사단법인 한국코르크산업협회 Korea Cork Industry Association"></a>
 <button class="menu-btn" type="button" aria-expanded="false" aria-controls="menu">메뉴</button>
 <nav id="menu" aria-label="주 메뉴"><ul class="menu">{menu(url)}<li><a class="top" href="/en/" lang="en"{' aria-current="page"' if en else ''}>English</a></li></ul></nav>
 </div></header>
@@ -539,9 +541,9 @@ def home(site, posts):
         f'<li><a href="/work/{x["slug"]}/"><h3>{esc(x["title"])}</h3><p>{esc(x["lead"])}</p></a></li>' for x in areas())
     lessons = "".join(f"<li>{t}</li>" for t in ("하자 원인", "재료 확인", "바탕 처리", "프라이머", "하부층", "상부층", "마감·안전"))
     return f"""<section class="hero">
-<img src="/images/play.jpg" width="1498" height="849" alt="물결 무늬 코르크 바닥 위에 미끄럼틀이 놓인 어린이 놀이터" fetchpriority="high">
 <div class="wrap"><div class="hero-text"><h1>{esc(h['title']).replace(chr(10), '<br>')}</h1><p class="lead">{esc(h['lead'])}</p>
-<p class="actions"><a class="btn" href="/certification/">단체표준인증 안내</a><a class="btn line" href="/members/join/">회원 가입 안내</a></p></div></div>
+<p class="actions"><a class="btn" href="/certification/">단체표준인증 안내</a><a class="btn line" href="/members/join/">회원 가입 안내</a></p></div>
+<div class="photo-frame"><img src="/images/play.jpg" width="1498" height="849" alt="물결 무늬 코르크 바닥 위에 미끄럼틀이 놓인 어린이 놀이터" fetchpriority="high"></div></div>
 </section>
 <nav class="wrap paths" aria-label="방문자별 바로가기"><ul>{paths}</ul></nav>
 <section class="wrap block layers"><div><h2>아이들 놀이터의 코르크 바닥은 두 층입니다</h2>
