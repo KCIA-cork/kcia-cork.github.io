@@ -347,17 +347,18 @@ def home(site, posts):
     links = "".join(f'<li><a href="{safe_url(l["url"])}" target="_blank" rel="noopener">{esc(l["name"])}</a></li>' for l in site["links"])
     return f"""<section class="hero">
 <div class="hero-text"><p class="eyebrow">사단법인 한국코르크산업협회</p><h1>{esc(h['title']).replace(chr(10), '<br>')}</h1><p class="lead">{esc(h['lead'])}</p>
-<p class="actions"><a class="btn" href="/members/join/">회원 가입 안내</a><a class="more" href="/certification/">단체표준인증 안내</a></p></div>
+<p class="actions"><a class="btn" href="/members/join/">회원 가입 안내</a><a class="btn line" href="/certification/">단체표준인증 안내</a></p></div>
 <img src="/images/hero.jpg" width="1600" height="1200" alt="껍질을 벗겨 붉은 속살이 드러난 코르크참나무 줄기와 그 뒤로 이어진 숲" fetchpriority="high">
 </section>
 <section class="wrap block"><h2>협회가 하는 일</h2><ul class="works">{works}</ul><p><a class="more" href="/about/business/">주요 사업 자세히 보기</a></p></section>
-<section class="tint"><div class="wrap block news">
+<section class="wrap block news home-news">
 <div><h2>공지사항</h2>{post_list(posts['notice'][:4])}<p><a class="more" href="/notice/">공지사항 전체 보기</a></p></div>
 <div><h2>산업동향</h2>{post_list(posts['trends'][:4])}<p><a class="more" href="/trends/">산업동향 전체 보기</a></p></div>
+</section>
+<section class="tint"><div class="wrap block ctas">
+<div><h2>{esc(h['join_title'])}</h2><p>{esc(h['join_text'])}</p><p><a class="btn" href="/members/join/">가입 자격과 절차 보기</a></p></div>
+<div><h2>{esc(h['cert_title'])}</h2><p>{esc(h['cert_text'])}</p><p><a class="btn line" href="/certification/">인증 신청 방법 보기</a></p></div>
 </div></section>
-<section class="wrap block split"><img src="/images/stack.jpg" width="1200" height="900" loading="lazy" alt="수확한 코르크 껍질을 길게 쌓아 둔 야적장">
-<div><h2>{esc(h['join_title'])}</h2><p>{esc(h['join_text'])}</p><p><a class="more" href="/members/join/">가입 자격과 절차 보기</a></p>
-<h2>{esc(h['cert_title'])}</h2><p>{esc(h['cert_text'])}</p><p><a class="more" href="/certification/">인증 신청 방법 보기</a></p></div></section>
 <nav class="wrap related" aria-label="관련 기관"><h2>관련 기관</h2><ul>{links}</ul></nav>"""
 
 
