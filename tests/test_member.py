@@ -50,9 +50,11 @@ def allowed(op, path, uid, new):
         if op == "list":
             return admin
         if op == "create":
+            if f"exams/{uid}" in DB or has_result or not {"name", "company", "phone", "email", "done"} <= set(new):
+                return False
             return mine_only and set(new) <= {"name", "company", "phone", "email", "done", "applied"} and new["done"] == [] \
                 and new["email"] == u["email"] and 0 < len(new["name"]) <= 40 and 0 < len(new["company"]) <= 80 and 0 < len(new["phone"]) <= 20
-        changed = {k for k in new if new[k] != old.get(k)}
+        changed = {k for k in set(new) | set(old) if new.get(k) != old.get(k)}   # 빠진 항목도 변경이다
         n = len(old["done"]) + 1
         return mine_only and changed <= {"done"} and n <= 7 and new["done"] == LESSONS[:n]
     if p[0] == "exams":
@@ -62,9 +64,9 @@ def allowed(op, path, uid, new):
             return admin
         if op == "create":
             done = flat(DB.get(f"trainees/{uid}")).get("done", [])
-            return mine_only and not has_result and len(done) == 7 and set(new) <= {"answers", "submitted"} and len(new["answers"]) <= 50
+            return mine_only and not has_result and len(done) == 7 and set(new) <= {"answers", "submitted", "version"} and isinstance(new.get("version"), str) and len(new["answers"]) <= 50
         if op == "delete":
-            return admin or (mine_only and not has_result)
+            return admin
         return False
     if p[0] == "results":
         if op == "get":

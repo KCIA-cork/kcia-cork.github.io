@@ -3,6 +3,7 @@
 content/ 의 글과 static/ 의 파일을 읽어 완성된 홈페이지를 만든다.
 파이썬 기본 기능만 쓰므로 따로 설치할 것이 없다.   사용법: python build.py
 """
+import hashlib
 import html
 import json
 import os
@@ -325,6 +326,9 @@ def edu_open(site, member):
         return True
     if not (site.get("edu") or {}).get("open"):
         return False
+    if not str(site["edu"].get("keep_years") or "").isdigit():
+        warn("온라인 교육을 켜지 않았습니다: 이수 기록 보유 기간(edu.keep_years)을 먼저 정해 주세요")
+        return False
     if "교육 이수" not in (ROOT / "content/pages/privacy.md").read_text(encoding="utf-8"):
         warn("온라인 교육을 켜지 않았습니다: 개인정보처리방침에 member/privacy-edu.md 내용을 먼저 넣으세요")
         return False
@@ -347,8 +351,11 @@ def member_page(cfg):
 
 def edu_pages(cfg):
     course = (ROOT / "content/course/course.json").read_text(encoding="utf-8")
-    course = json.dumps(json.loads(course), ensure_ascii=False).replace("<", chr(92) + "u003c")
-    cfg = {k: v for k, v in cfg.items() if k != "edu"}
+    course = json.loads(course)
+    # 문항이 바뀌면 예전 정답표와 답안으로 채점하지 않도록 판 번호를 붙인다
+    course["version"] = hashlib.sha256(json.dumps(course["questions"], ensure_ascii=False).encode()).hexdigest()[:12]
+    course = json.dumps(course, ensure_ascii=False).replace("<", chr(92) + "u003c")
+    cfg = {k: v for k, v in cfg.items() if k != "edu"}   # keep 은 동의 문구에 쓴다
     return (("/edu/", "온라인 포설교육", "현장포설 관리자 교육을 듣고 시험을 본 뒤, 사무국 확인을 거쳐 수료증을 받습니다.",
              app_page(cfg, "edu", "온라인 포설교육", "차시를 차례로 마치면 시험을 볼 수 있습니다.",
                       f'<script type="application/json" id="course">{course}</script>')),
@@ -662,6 +669,7 @@ def build():
     site["edu_open"] = edu
     if edu:
         member["edu"] = "1"
+        member["keep"] = str((site.get("edu") or {}).get("keep_years") or "")
     links = dict(NAV)["회원"]
     links[:] = [x for x in links if x[1] != "/members/area/"] + ([("회원 전용 자료", "/members/area/")] if member else [])
     posts = {b: load_posts(b) for b in BOARDS}

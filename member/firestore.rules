@@ -48,15 +48,21 @@ service cloud.firestore {
     function hasResult(uid) {
       return exists(/databases/$(database)/documents/results/$(uid));
     }
-    function lessons() {
-      return ['cause', 'material', 'base', 'primer', 'lower', 'upper', 'finish'];
+    // 끝낸 차시는 정해진 순서의 앞부분이어야 한다
+    function inOrder(done) {
+      let all = ['cause', 'material', 'base', 'primer', 'lower', 'upper', 'finish'];
+      return done == all[0:done.size()];
+    }
+    function hasExam(uid) {
+      return exists(/databases/$(database)/documents/exams/$(uid));
     }
 
     // 교육생은 진도만, 그것도 한 차시씩 순서대로 바꿀 수 있다
     match /trainees/{uid} {
       allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
       allow list: if isAdmin();
-      allow create: if signedIn() && request.auth.uid == uid
+      // 답안이나 결과가 있으면 다시 만들 수 없다 (답안 뒤 이름 바꾸기 방지)
+      allow create: if signedIn() && request.auth.uid == uid && !hasExam(uid) && !hasResult(uid)
         && request.resource.data.keys().hasOnly(['name', 'company', 'phone', 'email', 'done', 'applied'])
         && request.resource.data.keys().hasAll(['name', 'company', 'phone', 'email', 'done'])
         && request.resource.data.done == []
@@ -71,21 +77,22 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done'])
         && request.resource.data.done.size() == resource.data.done.size() + 1
         && request.resource.data.done.size() <= 7
-        && request.resource.data.done == lessons()[0:request.resource.data.done.size()];
+        && inOrder(request.resource.data.done);
       allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
     }
 
-    // 답안은 7차시를 마친 본인이 한 번만 낸다. 채점이 끝나면 지울 수 없다
+    // 답안은 7차시를 마친 본인이 한 번만 낸다. 지우기(다시 응시 허용)는 관리자만 한다
     match /exams/{uid} {
       allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
       allow list: if isAdmin();
       allow create: if signedIn() && request.auth.uid == uid && !hasResult(uid)
         && get(/databases/$(database)/documents/trainees/$(uid)).data.done.size() == 7
-        && request.resource.data.keys().hasOnly(['answers', 'submitted'])
+        && request.resource.data.keys().hasOnly(['answers', 'submitted', 'version'])
+        && request.resource.data.version is string
         && request.resource.data.answers is list
         && request.resource.data.answers.size() <= 50;
       allow update: if false;
-      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid && !hasResult(uid));
+      allow delete: if isAdmin();
     }
 
     // 점수와 합격 여부는 관리자만 적는다

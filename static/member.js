@@ -24,9 +24,10 @@
     show(el('h2', { textContent: '온라인 계정 삭제' }), el('p', { textContent: '홈페이지 계정과 신청 정보를 지웁니다. 협회 회원 자격은 그대로입니다.' }),
       form([pw], '계정 삭제', function () {
         return auth('signInWithPassword', { email: session.email, password: pw.input.value, returnSecureToken: true }).then(function (d) {
-          // 교육을 켠 곳에서는 교육 신청 정보도 함께 지운다. 채점이 끝난 답안은 이수 기록이라 남는다
-          var edu = root.dataset.edu ? ['exams/', 'trainees/'].reduce(function (p, c) { return p.then(function () { return del(c + session.uid).catch(function () {}); }); }, Promise.resolve()) : Promise.resolve();
-          return edu.then(function () { return del('members/' + session.uid); }).then(function () { return auth('delete', { idToken: d.idToken }); });
+          // 교육 신청 정보를 먼저 지운다. 실패하면 계정을 남겨 다시 할 수 있게 한다.
+          // 교육 규칙을 아직 게시하지 않은 곳(403)만 건너뛴다
+          return del('trainees/' + session.uid).catch(function (e) { if (root.dataset.edu || e.status !== 403) throw e; })
+            .then(function () { return del('members/' + session.uid); }).then(function () { return auth('delete', { idToken: d.idToken }); });
         }).then(function () { save(null); loginView(); say('계정을 삭제했습니다.'); });
       }), button('돌아가기', home, 'link'));
   }

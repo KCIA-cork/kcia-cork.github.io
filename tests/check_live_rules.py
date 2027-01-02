@@ -12,7 +12,7 @@ if not m.get("project_id"):
 base = f"https://firestore.googleapis.com/v1/projects/{m['project_id']}/databases/(default)/documents/"
 bad = 0
 for method, path in [("GET", p) for p in ("members", "admins", "library", "library/bylaws", "library/members", "library/certified",
-                                          "library/officers", "library/bylaws/parts")] + [("PATCH", "library/bylaws"), ("PATCH", "admins/test"), ("PATCH", "members/test")]:
+                                          "library/officers", "library/bylaws/parts")] + [("PATCH", "library/bylaws"), ("PATCH", "admins/test"), ("PATCH", "members/test")] + [(m_, p) for p in ("trainees/test", "exams/test", "results/test", "course/key") for m_ in ("GET", "PATCH")] + [("GET", "certificates"), ("PATCH", "certificates/test")]:
     req = urllib.request.Request(base + path, method=method, headers={"Content-Type": "application/json"},
                                  data=b'{"fields":{}}' if method == "PATCH" else None)
     try:

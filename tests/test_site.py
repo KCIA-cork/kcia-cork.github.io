@@ -5,12 +5,13 @@ import sys
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from build import OUT  # noqa: E402
+from urllib.parse import unquote, urlsplitfrom build import OUT  # noqa: E402
 
 PAGES = [p for p in OUT.rglob("*.html") if "admin" not in p.parts]
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import build  # noqa: E402
 
 
 class Doc(HTMLParser):
@@ -136,6 +137,11 @@ class Site(unittest.TestCase):
         self.assertNotIn("edu/index.html", self.docs)
         self.assertNotIn("edu/verify/index.html", self.docs)
         self.assertFalse(any('id="course"' in v for v in self.docs.values()))
+
+    def test_course_stays_closed_without_retention_period(self):
+        """보유 기간을 정하지 않으면 open 을 켜도 교육 화면을 만들지 않는다."""
+        member = {"project": "p"}
+        self.assertFalse(build.edu_open({"edu": {"open": True}}, member))
 
     def test_images_reserve_space(self):
         bad = [(k, a.get("src")) for k, v in self.real.items() for t, a in Doc(v).tags
