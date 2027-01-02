@@ -118,7 +118,22 @@ def inline(s):
     s = re.sub(r"(?<![A-Za-z0-9])([*_])(?!\s)(.+?)(?<!\s)\1(?![A-Za-z0-9])", r"<em>\2</em>", s)
     while "\x00" in s:
         s = re.sub(r"\x00(\d+)\x00", lambda m: keep[int(m[1])], s)
-    return s
+    return link_phones(s)
+
+
+PHONE = re.compile(r"(?<![\w-])(?:\+82-\d{1,2}|0\d{1,2})-\d{3,4}-\d{4}(?![\w-])", re.A)
+
+
+def link_phones(s):
+    """본문의 전화번호를 전화 링크로 바꾼다. 이미 링크·코드·태그 안이거나 팩스 번호면 그대로 둔다."""
+    def tel(m):
+        if re.search(r"(팩스|fax)[^0-9]{0,6}$", m.string[:m.start()], re.I):
+            return m[0]
+        return f'<a href="tel:{m[0]}">{m[0]}</a>'
+
+    parts = re.split(r"(<a\b[^>]*>.*?</a>|<code>.*?</code>|<[^>]+>)", s, flags=re.S)
+    parts[::2] = [PHONE.sub(tel, t) for t in parts[::2]]
+    return "".join(parts)
 
 
 LIST = re.compile(r"^(\s*)([-*+]|\d{1,2}[.)])\s+(.*)$")
@@ -168,10 +183,18 @@ def markdown(text):
             while i < len(lines) and lines[i].startswith("|"):
                 rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
                 i += 1
-            head = "".join(f'<th scope="col">{inline(c)}</th>' for c in rows[0])
-            body = "".join("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in r) + "</tr>" for r in rows[2:])
-            out.append(f'<div class="table" tabindex="0" role="region" aria-label="표"><table><thead><tr>{head}'
-                       f"</tr></thead><tbody>{body}</tbody></table></div>")
+            # 3열 이상은 휴대폰에서 행을 세로로 쌓으므로 칸마다 이름을 붙인다
+            wide = len(rows[0]) > 2
+            role = lambda r: f' role="{r}"' if wide else ""
+            names = [re.sub(r"<[^>]+>", "", inline(c)) for c in rows[0]]
+            label = lambda n: f' data-label="{names[n] if n < len(names) else ""}"' if wide else ""
+            head = "".join(f'<th scope="col"{role("columnheader")}>{inline(c)}</th>' for c in rows[0])
+            body = "".join(f'<tr{role("row")}>' + "".join(f'<td{label(n)}{role("cell")}>{inline(c)}</td>' for n, c in enumerate(r))
+                           + "</tr>" for r in rows[2:])
+            out.append(f'<div class="table" tabindex="0" role="region" aria-label="표">'
+                       f'<table class="{"stack" if wide else "cols2"}"{role("table")}>'
+                       f'<thead{role("rowgroup")}><tr{role("row")}>{head}</tr></thead>'
+                       f'<tbody{role("rowgroup")}>{body}</tbody></table></div>')
         elif LIST.match(ln):
             ordered, block = LIST.match(ln)[2][0].isdigit(), []
             while i < len(lines):
@@ -302,9 +325,9 @@ def write(url, text):
     p.write_text(text, encoding="utf-8", newline="\n")
 
 
-def head(title, lead="", crumb=""):
+def head(title, lead="", crumb="", extra=""):
     c = f'<p class="crumb">{crumb}</p>' if crumb else ""
-    return f'<div class="page-head"><div class="wrap">{c}<h1>{esc(title)}</h1>{f"<p>{esc(lead)}</p>" if lead else ""}</div></div>'
+    return f'<div class="page-head"><div class="wrap">{c}<h1>{esc(title)}</h1>{f"<p>{esc(lead)}</p>" if lead else ""}{extra}</div></div>'
 
 
 def crumb_for(url):
@@ -323,22 +346,71 @@ def post_list(posts):
         for p in posts) + "</ul>"
 
 
-def files_html(files):
-    rows = []
+def file_items(files, report=False):
+    """첨부파일마다 (주소, 이름, 형식, 크기, 외부 주소 여부)를 돌려준다."""
+    items = []
     for f in files or []:
         path = f.get("file") or ""
         if path.startswith(("http://", "https://")):
-            rows.append(f'<li><a href="{safe_url(path)}" target="_blank" rel="noopener">{esc(f.get("name") or path)}</a></li>')
+            items.append((safe_url(path), f.get("name") or path, "", "", True))
             continue
         local = ROOT / "static" / unquote(path).lstrip("/")
         if not local.is_file():
-            warn(f"첨부파일을 찾을 수 없어 뺐습니다: {path}")
+            if report:
+                warn(f"첨부파일을 찾을 수 없어 뺐습니다: {path}")
             continue
         kb = max(1, round(local.stat().st_size / 1024))
         size = f"{kb / 1024:.1f}MB" if kb >= 1024 else f"{kb}KB"
-        rows.append(f'<li><a href="{esc(quote(unquote(path)))}" download>{esc(f.get("name") or local.name)}</a>'
-                    f' <span>{local.suffix[1:].upper()} · {size}</span></li>')
+        items.append((esc(quote(unquote(path))), f.get("name") or local.name, local.suffix[1:].upper(), size, False))
+    return items
+
+
+def file_attr(external):
+    return ' target="_blank" rel="noopener"' if external else " download"
+
+
+def files_html(files):
+    rows = []
+    for href, name, kind, size, external in file_items(files, report=True):
+        if external:
+            rows.append(f'<li><a href="{href}"{file_attr(True)}>{esc(name)}</a></li>')
+        else:
+            rows.append(f'<li><a href="{href}" download>{esc(name)}</a> <span>{kind} · {size}</span></li>')
     return f'<section class="files"><h2>내려받기</h2><ul>{"".join(rows)}</ul></section>' if rows else ""
+
+
+# 본문에 이 문장이 있을 때만 제목 아래에도 보여 준다
+OPEN_TO_ALL = "협회 회원인지와 업체 규모에 관계없이 신청할 수 있습니다."
+
+
+def page_actions(site, stem, meta, body):
+    """인증·가입 안내의 제목 아래 버튼."""
+    if stem not in ("certification", "join"):
+        return ""
+    note = f"<p>{OPEN_TO_ALL}</p>" if stem == "certification" and OPEN_TO_ALL in body else ""
+    files = file_items(meta.get("files"))
+    buttons, more = "", ""
+    if files:
+        href, _, kind, _, external = files[0]
+        buttons = f'<a class="btn" href="{href}"{file_attr(external)}>신청서 내려받기{f" ({kind})" if kind else ""}</a>'
+        more = "".join(f'<a class="more" href="{h}"{file_attr(x)}>{esc(k or n)} 신청서 내려받기</a>' for h, n, k, _, x in files[1:])
+    buttons += f'<a class="btn line" href="mailto:{esc(site["email"])}">이메일 보내기</a>'
+    return f'{note}<div class="actions">{buttons}{more}</div>'
+
+
+def resource_list(posts):
+    if not posts:
+        return post_list(posts)
+    out = ""
+    for p in posts:
+        files = "".join(
+            f'<li><span>{esc(name)}{f" ({kind} · {size})" if kind else ""}</span>'
+            f'<a href="{href}"{file_attr(external)} aria-label="{esc(name)} 내려받기">내려받기</a></li>'
+            for href, name, kind, size, external in file_items(p.get("files")))
+        pin = "<b class=pin>중요</b>" if p.get("pinned") else ""
+        out += (f'<li><h2><a href="{p["url"]}">{pin}{esc(p["title"])}</a></h2><p>{fdate(p["date"])}</p>'
+                f'{f"<ul>{files}</ul>" if files else ""}</li>')
+    return f'<ul class="res">{out}</ul>'
 
 
 def home(site, posts):
@@ -430,12 +502,13 @@ def build():
         url, lang = m["url"], m.get("lang") or "ko"
         img = f'<img class="figure" src="{esc(m["image"])}" alt="{esc(m.get("image_alt", ""))}">' if m.get("image") else ""
         inner = img + markdown(body) + (SPECIAL[m["special"]](site) if m.get("special") else "") + files_html(m.get("files"))
-        page(url, m["title"], m["description"], head(m["title"], m.get("lead", ""), crumb_for(url))
+        page(url, m["title"], m["description"], head(m["title"], m.get("lead", ""), crumb_for(url), page_actions(site, p.stem, m, body))
              + f'<article class="wrap prose {esc(p.stem)}">{inner}</article>', lang=lang)
 
     for b, name in BOARDS.items():
         page(f"/{b}/", name, site["board_descriptions"][b],
-             head(name, "", crumb_for(f"/{b}/")) + f'<div class="wrap prose wide">{post_list(posts[b])}</div>')
+             head(name, "", crumb_for(f"/{b}/"))
+             + f'<div class="wrap prose wide">{resource_list(posts[b]) if b == "resources" else post_list(posts[b])}</div>')
         for p in posts[b]:
             text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", markdown(p["body"]))).strip()
             main = (f'<div class="page-head"><div class="wrap"><p class="crumb">{name}</p><h1>{esc(p["title"])}</h1><p>{fdate(p["date"])}</p></div></div>'
