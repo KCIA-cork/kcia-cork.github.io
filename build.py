@@ -317,12 +317,43 @@ def member_config(site):
     return {"project": pid, "key": key, **SERVERS}
 
 
-def member_page(cfg):
-    data = "".join(f' data-{k}="{esc(v)}"' for k, v in cfg.items())
-    return (head("회원 전용 자료", "정관은 승인된 회원이, 회원사 현황과 인증업체현황, 임원 명단은 권한을 받은 회원이 볼 수 있습니다.", "회원")
-            + f'<div class="wrap prose member" id="member"{data}><p id="member-msg" class="notice hide" role="status"></p>'
+def edu_open(site, member):
+    """온라인 교육은 site.json 의 edu.open 을 켜고 개인정보처리방침에 교육 항목을 넣은 뒤에만 만든다."""
+    if not member:
+        return False
+    if os.environ.get("KCIA_MEMBER_TEST"):
+        return True
+    if not (site.get("edu") or {}).get("open"):
+        return False
+    if "교육 이수" not in (ROOT / "content/pages/privacy.md").read_text(encoding="utf-8"):
+        warn("온라인 교육을 켜지 않았습니다: 개인정보처리방침에 member/privacy-edu.md 내용을 먼저 넣으세요")
+        return False
+    return True
+
+
+def app_page(cfg, ident, title, lead, extra="", page=""):
+    """로그인이 필요한 화면의 틀. member.js 와 edu.js 가 #member-view 안을 그린다."""
+    data = "".join(f' data-{k}="{esc(v)}"' for k, v in cfg.items()) + (f' data-page="{page}"' if page else "")
+    return (head(title, lead, "교육" if ident == "edu" else "회원")
+            + f'<div class="wrap prose member" id="{ident}"{data}><p id="member-msg" class="notice hide" role="status"></p>'
             '<div id="member-view" class="member-view"><noscript><p>이 페이지는 자바스크립트를 켜야 이용할 수 있습니다.</p></noscript></div></div>'
-            '<script src="/member.js" defer></script>')
+            f'{extra}<script src="/kcia.js" defer></script><script src="/{ident}.js" defer></script>')
+
+
+def member_page(cfg):
+    return app_page(cfg, "member", "회원 전용 자료",
+                    "정관은 승인된 회원이, 회원사 현황과 인증업체현황, 임원 명단은 권한을 받은 회원이 볼 수 있습니다.")
+
+
+def edu_pages(cfg):
+    course = (ROOT / "content/course/course.json").read_text(encoding="utf-8")
+    course = json.dumps(json.loads(course), ensure_ascii=False).replace("<", chr(92) + "u003c")
+    cfg = {k: v for k, v in cfg.items() if k != "edu"}
+    return (("/edu/", "온라인 포설교육", "현장포설 관리자 교육을 듣고 시험을 본 뒤, 사무국 확인을 거쳐 수료증을 받습니다.",
+             app_page(cfg, "edu", "온라인 포설교육", "차시를 차례로 마치면 시험을 볼 수 있습니다.",
+                      f'<script type="application/json" id="course">{course}</script>')),
+            ("/edu/verify/", "수료증 번호 확인", "협회가 발급한 교육 수료증의 번호가 맞는지 확인합니다.",
+             app_page(cfg, "edu", "수료증 번호 확인", "수료증에 적힌 번호를 입력해 주세요.", page="verify")))
 
 
 def layout(site, url, title, desc, main, lang="ko", image=None, noindex=False, connect=""):
@@ -516,7 +547,7 @@ def home(site, posts):
 <li class="concrete"><b>콘크리트</b><span>깨끗하고 마른 바탕</span></li></ol></section>
 <div class="tint"><section class="wrap block areas"><h2>협회가 하는 일</h2><ul>{biz}</ul></section></div>
 <section class="training"><div class="wrap">
-<div><h2>현장포설 교육</h2><p>인증심사기준은 현장포설 관리자의 교육 이수를 필수로 정합니다. 온라인 교육을 준비하고 있습니다.</p>
+<div><h2>현장포설 교육</h2><p>인증심사기준은 현장포설 관리자의 교육 이수를 필수로 정합니다. {"온라인으로 들을 수 있습니다." if site.get("edu_open") else "온라인 교육을 준비하고 있습니다."}</p>
 <p class="actions"><a class="btn" href="/work/education/">교육 안내 보기</a></p></div>
 <ol>{lessons}</ol></div></section>
 <section class="wrap block news home-news">
@@ -576,7 +607,7 @@ def figure_cycle():
 FIGURES = {"flow": figure_flow, "cycle": figure_cycle}
 
 
-def area_page(site, a):
+def area_page(site, a, edu=False):
     def mail(subject):
         body = "".join(f"{f}: \r\n" for f in a["ask"])
         return f'mailto:{esc(site["email"])}?subject={quote(subject)}&amp;body={quote(body)}'
@@ -585,7 +616,10 @@ def area_page(site, a):
                       for n, (label, subject) in enumerate(a["actions"]))
     body = (f'<h2>하는 일</h2><p>정관 제4조 {esc(a["article"])}에 정한 사업입니다.</p><ul>{items}</ul>'
             + (FIGURES[a["figure"]]() if a.get("figure") else ""))
-    if a["slug"] == "education":
+    if a["slug"] == "education" and edu:
+        body += ('<h2>온라인 포설교육</h2><p>단체표준 현장포설 관리자 교육을 홈페이지에서 들을 수 있습니다.</p>'
+                 '<p class="actions"><a class="btn" href="/edu/">교육 듣기</a><a class="more" href="/edu/verify/">수료증 번호 확인</a></p>')
+    elif a["slug"] == "education":
         body += ('<h2>온라인 포설교육</h2><p>단체표준 현장포설 관리자 교육을 홈페이지에서 들을 수 있도록 준비 중입니다. '
                  '지금 교육이 필요하면 아래 버튼으로 문의해 주세요.</p>')
     if a.get("done"):
@@ -624,6 +658,10 @@ def build():
         w, h = size(ROOT / "static/images" / f)
         site[k] = (220, round(h * 220 / w))
     member = member_config(site)
+    edu = edu_open(site, member)
+    site["edu_open"] = edu
+    if edu:
+        member["edu"] = "1"
     links = dict(NAV)["회원"]
     links[:] = [x for x in links if x[1] != "/members/area/"] + ([("회원 전용 자료", "/members/area/")] if member else [])
     posts = {b: load_posts(b) for b in BOARDS}
@@ -646,7 +684,7 @@ def build():
              + frame(url, inner, esc(p.stem), lang), lang=lang)
 
     for a in areas():
-        page(f'/work/{a["slug"]}/', a["title"], f'{a["title"]}. {a["lead"]}', area_page(site, a))
+        page(f'/work/{a["slug"]}/', a["title"], f'{a["title"]}. {a["lead"]}', area_page(site, a, edu))
 
     for b, name in BOARDS.items():
         page(f"/{b}/", name, site["board_descriptions"][b],
@@ -662,6 +700,9 @@ def build():
         hosts = " " + " ".join(sorted({member[k] for k in SERVERS}))
         write("/members/area/", layout(site, "/members/area/", "회원 전용 자료", "한국코르크산업협회 회원 전용 자료입니다. 로그인한 뒤 이용할 수 있습니다.",
                                        member_page(member), noindex=True, connect=hosts))
+        if edu:
+            for url, title, desc, main in edu_pages(member):
+                write(url, layout(site, url, title, desc, main, noindex=True, connect=hosts))
     else:
         (OUT / "member.js").unlink()
     write("/404.html", layout(site, "/404.html", "페이지를 찾을 수 없습니다", "페이지를 찾을 수 없습니다",

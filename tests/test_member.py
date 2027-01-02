@@ -31,6 +31,9 @@ def flat(fields):
     return {k: one(v) for k, v in (fields or {}).items()}
 
 
+LESSONS = ["cause", "material", "base", "primer", "lower", "upper", "finish"]
+
+
 def allowed(op, path, uid, new):
     """member/firestore.rules 와 같은 판단"""
     u = USERS.get(uid)
@@ -38,6 +41,39 @@ def allowed(op, path, uid, new):
     admin = signed and f"admins/{uid}" in DB
     mine = flat(DB.get(f"members/{uid}")) if signed else {}
     p = path.split("/")
+    mine_only = signed and len(p) == 2 and p[1] == uid
+    has_result = f"results/{uid}" in DB
+    if p[0] == "trainees":
+        old = flat(DB.get(path)) if path in DB else None
+        if op in ("get", "delete"):
+            return admin or mine_only
+        if op == "list":
+            return admin
+        if op == "create":
+            return mine_only and set(new) <= {"name", "company", "phone", "email", "done", "applied"} and new["done"] == [] \
+                and new["email"] == u["email"] and 0 < len(new["name"]) <= 40 and 0 < len(new["company"]) <= 80 and 0 < len(new["phone"]) <= 20
+        changed = {k for k in new if new[k] != old.get(k)}
+        n = len(old["done"]) + 1
+        return mine_only and changed <= {"done"} and n <= 7 and new["done"] == LESSONS[:n]
+    if p[0] == "exams":
+        if op == "get":
+            return admin or mine_only
+        if op == "list":
+            return admin
+        if op == "create":
+            done = flat(DB.get(f"trainees/{uid}")).get("done", [])
+            return mine_only and not has_result and len(done) == 7 and set(new) <= {"answers", "submitted"} and len(new["answers"]) <= 50
+        if op == "delete":
+            return admin or (mine_only and not has_result)
+        return False
+    if p[0] == "results":
+        if op == "get":
+            return admin or mine_only
+        return admin and op in ("list", "create", "delete")
+    if p[0] == "course":
+        return admin
+    if p[0] == "certificates":
+        return op == "get" or (admin and op in ("list", "create", "delete"))
     if p[0] == "admins":
         return op == "get" and signed and len(p) == 2 and p[1] == uid
     if p[0] == "members":

@@ -131,6 +131,12 @@ class Site(unittest.TestCase):
         self.assertIn("한국임업진흥원", self.docs["work/research/index.html"])
         self.assertIn("업무협약", self.docs["work/policy/index.html"])
 
+    def test_course_is_not_published_while_closed(self):
+        """교육 공개 조건(인정 여부, 교안 동의)이 정해지기 전에는 교육 화면과 문항을 만들지 않는다."""
+        self.assertNotIn("edu/index.html", self.docs)
+        self.assertNotIn("edu/verify/index.html", self.docs)
+        self.assertFalse(any('id="course"' in v for v in self.docs.values()))
+
     def test_images_reserve_space(self):
         bad = [(k, a.get("src")) for k, v in self.real.items() for t, a in Doc(v).tags
                if t == "img" and not (a.get("width") and a.get("height"))]
