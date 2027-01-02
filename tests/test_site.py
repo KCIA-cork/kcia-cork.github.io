@@ -5,13 +5,13 @@ import sys
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urlsplitfrom build import OUT  # noqa: E402
-
-PAGES = [p for p in OUT.rglob("*.html") if "admin" not in p.parts]
-
+from urllib.parse import unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import build  # noqa: E402
+from build import OUT  # noqa: E402
+
+PAGES = [p for p in OUT.rglob("*.html") if "admin" not in p.parts]
 
 
 class Doc(HTMLParser):
