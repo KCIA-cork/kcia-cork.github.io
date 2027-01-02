@@ -86,14 +86,50 @@ class Site(unittest.TestCase):
 
     def test_home_sections_in_order(self):
         v = self.docs["index.html"]
-        marks = ['class="hero"', 'class="wrap paths"', "home-news", 'class="wrap block story"', 'class="works"', 'class="tint contact"', 'class="wrap related"']
+        marks = ['class="hero"', 'class="wrap paths"', 'class="wrap block layers"', 'class="wrap block areas"',
+                 'class="training"', "home-news", 'class="wrap block story"', 'class="tint contact"', 'class="wrap related"']
         at = [v.index(m) for m in marks]
         self.assertEqual(at, sorted(at))
-        for f in ("story-harvest.jpg", "story-stock.jpg", "story-lay.jpg"):
+        for f in ("play.jpg", "story-harvest.jpg", "story-lay.jpg"):
             self.assertIn(f, v)
-        self.assertIn("교육 실습 장면", v)
-        self.assertIn("membership-application-2026", v)
-        self.assertIn("certification-application", v)
+        for f in ("membership-application-2026", "certification-application", "15mm 이상", "50mm 이상"):
+            self.assertIn(f, v)
+
+    def test_every_charter_business_has_a_page(self):
+        """정관 제4조 1~6호의 가~바 항목 30개가 분야 페이지에 빠짐없이 있다."""
+        want = {"policy": 5, "research": 5, "education": 2, "members": 2, "promotion": 1,
+                "standard": 4, "industry": 5, "sustainability": 6}
+        total = 0
+        for slug, n in want.items():
+            v = self.docs[f"work/{slug}/index.html"]
+            self.assertIn("정관 제4조", v, slug)
+            got = len(re.findall(r'<li class="biz">', v))
+            self.assertEqual(got, n, slug)
+            self.assertIn("mailto:", v, slug)
+            total += got
+        self.assertEqual(total, 30)
+
+    def test_menu_covers_business_areas(self):
+        v = self.docs["index.html"]
+        menu = v[v.index('<ul class="menu">'):v.index("</nav>")]
+        names = ["협회 소개", "정책·협력", "조사·자료", "교육", "회원", "홍보·행사", "표준·인증", "산업진흥", "지속가능경영"]
+        at = [menu.index(f">{n}<") for n in names]
+        self.assertEqual(at, sorted(at))
+
+    def test_education_is_not_advertised_as_open(self):
+        v = self.docs["work/education/index.html"]
+        self.assertIn("준비 중", v)
+
+    def test_business_pages_have_body_materials_and_figures(self):
+        for slug in ("policy", "research", "education", "members", "promotion", "standard", "industry", "sustainability"):
+            v = self.docs[f"work/{slug}/index.html"]
+            self.assertIn("참여하는 방법", v, slug)
+            self.assertIn("관련 자료", v, slug)
+            self.assertIn("&amp;body=", v, slug)
+        self.assertIn('class="flow"', self.docs["work/standard/index.html"])
+        self.assertIn('class="cycle"', self.docs["work/sustainability/index.html"])
+        self.assertIn("한국임업진흥원", self.docs["work/research/index.html"])
+        self.assertIn("업무협약", self.docs["work/policy/index.html"])
 
     def test_images_reserve_space(self):
         bad = [(k, a.get("src")) for k, v in self.real.items() for t, a in Doc(v).tags

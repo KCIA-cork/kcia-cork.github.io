@@ -22,10 +22,14 @@ esc = lambda s: html.escape(str(s if s is not None else ""), quote=True)
 NAV = [
     ("협회 소개", [("인사말", "/about/greeting/"), ("주요 사업", "/about/business/"), ("연혁", "/about/history/"),
                 ("조직도", "/about/organization/"), ("오시는 길", "/about/location/")]),
-    ("회원", [("회원 가입 안내", "/members/join/"), ("증명서·확인서 발급 안내", "/members/documents/")]),
-    ("단체표준인증", [("인증 신청 안내", "/certification/"), ("인증심사기준·규정 공고", "/certification/rules/")]),
-    ("코르크 이야기", "/cork/"),
-    ("소식·자료", [("공지사항", "/notice/"), ("산업동향", "/trends/"), ("자료실", "/resources/")]),
+    ("정책·협력", "/work/policy/"),
+    ("조사·자료", [("조사·연구 사업", "/work/research/"), ("산업동향", "/trends/"), ("자료실", "/resources/")]),
+    ("교육", "/work/education/"),
+    ("회원", [("회원 지원", "/work/members/"), ("회원 가입 안내", "/members/join/"), ("증명서·확인서 발급 안내", "/members/documents/")]),
+    ("홍보·행사", [("전시·홍보 사업", "/work/promotion/"), ("공지사항", "/notice/")]),
+    ("표준·인증", [("표준·인증 사업", "/work/standard/"), ("인증 신청 안내", "/certification/"), ("인증심사기준·규정 공고", "/certification/rules/")]),
+    ("산업진흥", "/work/industry/"),
+    ("지속가능경영", [("지속가능경영 사업", "/work/sustainability/"), ("코르크 이야기", "/cork/")]),
 ]
 BOARDS = {"notice": "공지사항", "trends": "산업동향", "resources": "자료실"}
 # 예전 홈페이지(10page) 주소 → 새 주소
@@ -473,7 +477,6 @@ def resource_list(posts):
 
 def home(site, posts):
     h = site["home"]
-    works = "".join(f"<li><h3>{esc(w['title'])}</h3><p>{esc(w['text'])}</p></li>" for w in h["works"])
     links = "".join(f'<li><a href="{safe_url(l["url"])}" target="_blank" rel="noopener">{esc(l["name"])}</a></li>' for l in site["links"])
     files = ""
     for stem, label in (("join", "입회신청서"), ("certification", "인증 신청서")):
@@ -481,10 +484,10 @@ def home(site, posts):
         for href, _, kind, _, external in file_items(meta.get("files"))[:1]:
             files += f'<a class="btn line" href="{href}"{file_attr(external)}>{label} 내려받기{f" ({kind})" if kind else ""}</a>'
     paths = "".join(
-        f'<li><a href="{u}"><b>{esc(t)}</b><span>{esc(d)}</span><em>{b}</em></a></li>' for u, t, d, b in (
-            ("/members/join/", h["join_title"], h["join_text"], "가입 안내 보기"),
-            ("/certification/", h["cert_title"], h["cert_text"], "신청 절차 확인하기"),
-            ("/cork/", "코르크 이야기", "코르크의 수확 방식과 껍질의 재생, 탄소 저장을 알아보세요.", "코르크 알아보기")))
+        f'<li><a href="{u}"><b>{esc(t)}</b><span>{esc(d)}</span><em>{m}</em></a></li>' for u, t, d, m in (
+            ("/certification/", "발주처·설계 담당자", "놀이터 코르크 바닥의 단체표준과 인증 기준을 확인하세요.", "기준 확인하기"),
+            ("/members/join/", "제조·시공·유통 업체", h["join_text"], "가입 방법 보기"),
+            ("/work/education/", "현장포설 교육 대상자", "현장포설 관리자 교육의 내용과 준비 상황을 안내합니다.", "교육 안내 보기")))
     story = "".join(
         f'<li><figure><img src="/images/{img}" alt="{alt}" loading="lazy">{f"<figcaption>{cap}</figcaption>" if cap else ""}</figure>'
         f'<p class="step">{step}</p><h3>{title}</h3><p>{text}</p></li>' for img, alt, cap, step, title, text in (
@@ -494,18 +497,33 @@ def home(site, posts):
              "수확한 껍질은 야적장에 모아 쌓아 둡니다. 이 껍질이 코르크 제품의 원료가 됩니다."),
             ("story-lay.jpg", "교육 실습에서 코르크 알갱이 바닥재를 펴 바르는 모습", "교육 실습 장면", "시공", "바닥에 펴 바르는 실습",
              "코르크 알갱이 바닥재는 바닥에 펴 발라 시공합니다. 사진은 시공 방법을 익히는 교육 실습 장면입니다.")))
+    biz = "".join(
+        f'<li><a href="/work/{x["slug"]}/"><h3>{esc(x["title"])}</h3><p>{esc(x["lead"])}</p></a></li>' for x in areas())
+    lessons = "".join(f"<li>{t}</li>" for t in ("하자 원인", "재료 확인", "바탕 처리", "프라이머", "하부층", "상부층", "마감·안전"))
     return f"""<section class="hero">
-<div class="hero-text"><p class="eyebrow">사단법인 한국코르크산업협회</p><h1>{esc(h['title']).replace(chr(10), '<br>')}</h1><p class="lead">{esc(h['lead'])}</p>
-<p class="actions"><a class="btn" href="/members/join/">회원 가입 안내</a><a class="btn line" href="/certification/">단체표준인증 안내</a></p></div>
-<img src="/images/hero.jpg" width="1600" height="1200" alt="껍질을 벗겨 붉은 속살이 드러난 코르크참나무 줄기와 그 뒤로 이어진 숲" fetchpriority="high">
+<img src="/images/play.jpg" width="1498" height="849" alt="물결 무늬 코르크 바닥 위에 미끄럼틀이 놓인 어린이 놀이터" fetchpriority="high">
+<div class="wrap"><div class="hero-text"><h1>{esc(h['title']).replace(chr(10), '<br>')}</h1><p class="lead">{esc(h['lead'])}</p>
+<p class="actions"><a class="btn" href="/certification/">단체표준인증 안내</a><a class="btn line" href="/members/join/">회원 가입 안내</a></p></div></div>
 </section>
 <nav class="wrap paths" aria-label="방문자별 바로가기"><ul>{paths}</ul></nav>
+<section class="wrap block layers"><div><h2>아이들 놀이터의 코르크 바닥은 두 층입니다</h2>
+<p>협회와 한국경관포장공업협동조합이 함께 만든 단체표준 SPS-F-KSPIC-006-7621:2024가 층의 두께와 품질을 정합니다.</p>
+<p><a class="more" href="/certification/">품질 기준과 인증 안내 보기</a></p></div>
+<ol class="stackup" aria-label="위에서 아래로 본 바닥 구조">
+<li class="top-layer"><b>상층</b><span>코팅한 코르크 알갱이, 두께 15mm 이상</span></li>
+<li class="base-layer"><b>하층</b><span>굵은 코르크 알갱이, 두께 50mm 이상</span></li>
+<li class="primer"><b>프라이머</b><span>바닥과 코르크를 붙입니다</span></li>
+<li class="concrete"><b>콘크리트</b><span>깨끗하고 마른 바탕</span></li></ol></section>
+<div class="tint"><section class="wrap block areas"><h2>협회가 하는 일</h2><ul>{biz}</ul></section></div>
+<section class="training"><div class="wrap">
+<div><h2>현장포설 교육</h2><p>인증심사기준은 현장포설 관리자의 교육 이수를 필수로 정합니다. 온라인 교육을 준비하고 있습니다.</p>
+<p class="actions"><a class="btn" href="/work/education/">교육 안내 보기</a></p></div>
+<ol>{lessons}</ol></div></section>
 <section class="wrap block news home-news">
 <div><h2>공지사항</h2>{post_list(posts['notice'][:4])}<p><a class="more" href="/notice/">공지사항 전체 보기</a></p></div>
 <div><h2>산업동향</h2>{post_list(posts['trends'][:4])}<p><a class="more" href="/trends/">산업동향 전체 보기</a></p></div>
 </section>
 <div class="tint"><section class="wrap block story"><h2>코르크는 나무껍질에서 시작합니다</h2><ol>{story}</ol></section></div>
-<section class="wrap block"><h2>협회가 하는 일</h2><ul class="works">{works}</ul><p><a class="more" href="/about/business/">주요 사업 자세히 보기</a></p></section>
 <section class="tint contact"><div class="wrap">
 <div><h2>문의하기</h2><p>전화 <a href="tel:{esc(site['phone'])}">{esc(site['phone'])}</a><br>이메일 <a href="mailto:{esc(site['email'])}">{esc(site['email'])}</a></p></div>
 <p class="actions">{files}</p>
@@ -538,6 +556,49 @@ def location(site):
 <p class="actions"><a class="btn" href="https://map.naver.com/p/search/{q}" target="_blank" rel="noopener">네이버 지도에서 보기</a><a class="more" href="https://map.kakao.com/?q={q}" target="_blank" rel="noopener">카카오맵에서 보기</a></p>"""
 
 
+def areas():
+    return json.loads((ROOT / "content/areas.json").read_text(encoding="utf-8"))["areas"]
+
+
+def figure_flow():
+    steps = ("신청", "서류 검토", "심사 통보", "공장심사", "제품심사", "인증 심의", "계약과 발급")
+    li = "".join(f"<li>{t}</li>" for t in steps)
+    return f'<h2>인증은 이렇게 진행됩니다</h2><ol class="flow">{li}</ol><p><a href="/certification/">단계별 설명과 제출 서류 보기</a></p>'
+
+
+def figure_cycle():
+    steps = (("껍질을 거둡니다", "나무는 베지 않습니다."), ("원료가 됩니다", "거둔 껍질로 코르크 제품을 만듭니다."),
+             ("껍질이 다시 자랍니다", "약 9~10년이면 비슷한 두께가 됩니다."), ("다시 거둡니다", "같은 나무에서 이어 갑니다."))
+    li = "".join(f"<li><b>{t}</b><span>{d}</span></li>" for t, d in steps)
+    return f'<h2>한 나무에서 되풀이되는 수확</h2><ol class="cycle">{li}</ol><p>네 번째 단계 다음에는 다시 두 번째 단계로 이어집니다.</p>'
+
+
+FIGURES = {"flow": figure_flow, "cycle": figure_cycle}
+
+
+def area_page(site, a):
+    def mail(subject):
+        body = "".join(f"{f}: \r\n" for f in a["ask"])
+        return f'mailto:{esc(site["email"])}?subject={quote(subject)}&amp;body={quote(body)}'
+    items = "".join(f'<li class="biz">{esc(i)}</li>' for i in a["items"])
+    buttons = "".join(f'<a class="btn{" line" if n else ""}" href="{mail(subject)}">{esc(label)}</a>'
+                      for n, (label, subject) in enumerate(a["actions"]))
+    body = (f'<h2>하는 일</h2><p>정관 제4조 {esc(a["article"])}에 정한 사업입니다.</p><ul>{items}</ul>'
+            + (FIGURES[a["figure"]]() if a.get("figure") else ""))
+    if a["slug"] == "education":
+        body += ('<h2>온라인 포설교육</h2><p>단체표준 현장포설 관리자 교육을 홈페이지에서 들을 수 있도록 준비 중입니다. '
+                 '지금 교육이 필요하면 아래 버튼으로 문의해 주세요.</p>')
+    if a.get("done"):
+        body += "<h2>지금까지 한 일</h2><ul>" + "".join(f"<li>{esc(x)}</li>" for x in a["done"]) + "</ul>"
+    ways = "".join(f"<li>{esc(x)}</li>" for x in a["ways"])
+    links = "".join(f'<li><a href="{u}">{esc(t)}</a></li>' for t, u in a["links"])
+    body += (f'<h2>참여하는 방법</h2><ul>{ways}</ul><p class="actions">{buttons}</p>'
+             f'<p>버튼을 누르면 적을 항목이 담긴 메일 창이 열립니다. 열리지 않으면 {esc(site["email"])}로 보내 주세요.</p>'
+             f'<h2>관련 자료</h2><ul>{links}</ul>')
+    url = f'/work/{a["slug"]}/'
+    return head(a["title"], a["lead"], crumb_for(url)) + frame(url, body, toc=False)
+
+
 SPECIAL = {"history": history, "orgchart": orgchart, "location": location}
 
 
@@ -563,7 +624,7 @@ def build():
         w, h = size(ROOT / "static/images" / f)
         site[k] = (220, round(h * 220 / w))
     member = member_config(site)
-    links = NAV[1][1]
+    links = dict(NAV)["회원"]
     links[:] = [x for x in links if x[1] != "/members/area/"] + ([("회원 전용 자료", "/members/area/")] if member else [])
     posts = {b: load_posts(b) for b in BOARDS}
     urls = []
@@ -583,6 +644,9 @@ def build():
         inner = img + markdown(body) + (SPECIAL[m["special"]](site) if m.get("special") else "") + files_html(m.get("files"))
         page(url, m["title"], m["description"], head(m["title"], m.get("lead", ""), crumb_for(url), page_actions(site, p.stem, m, body))
              + frame(url, inner, esc(p.stem), lang), lang=lang)
+
+    for a in areas():
+        page(f'/work/{a["slug"]}/', a["title"], f'{a["title"]}. {a["lead"]}', area_page(site, a))
 
     for b, name in BOARDS.items():
         page(f"/{b}/", name, site["board_descriptions"][b],
