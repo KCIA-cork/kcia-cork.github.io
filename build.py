@@ -380,8 +380,7 @@ def layout(site, url, title, desc, main, lang="ko", image=None, noindex=False, c
     robots = '<meta name="robots" content="noindex">' if noindex else f'<link rel="canonical" href="{base}{url}">'
     verify = f'<meta name="google-site-verification" content="{esc(site["google_verification"])}">' if site.get("google_verification") else ""
     en = lang == "en"
-    front = url == "/"
-    logo, (logo_w, logo_h) = ("logo-white.png", site["_logow"]) if front else ("logo.png", site["_logo"])
+    theme = "heritage home" if url == "/" else "heritage"
     return f"""<!doctype html>
 <html lang="{lang}">
 <head>
@@ -397,11 +396,11 @@ def layout(site, url, title, desc, main, lang="ko", image=None, noindex=False, c
 <link rel="icon" href="/images/favicon.png"><link rel="stylesheet" href="/site.css">
 {ld}
 </head>
-<body{' class="home"' if front else ""}>
+<body class="{theme}">
 <a class="skip" href="#main">{"Skip to content" if en else "본문 바로가기"}</a>
 {banner}
 <header class="site-header"><div class="wrap bar">
-<a class="logo" href="/"><img src="/images/{logo}" width="{logo_w}" height="{logo_h}" alt="사단법인 한국코르크산업협회 Korea Cork Industry Association"></a>
+<a class="logo" href="/"><img class="logo-screen" src="/images/logo-white.png" width="{site['_logow'][0]}" height="{site['_logow'][1]}" alt="사단법인 한국코르크산업협회 Korea Cork Industry Association"><img class="logo-print" src="/images/logo.png" width="{site['_logo'][0]}" height="{site['_logo'][1]}" alt="사단법인 한국코르크산업협회 Korea Cork Industry Association"></a>
 <button class="menu-btn" type="button" aria-expanded="false" aria-controls="menu">메뉴</button>
 <nav id="menu" aria-label="주 메뉴"><ul class="menu">{menu(url)}<li><a class="top" href="/en/" lang="en"{' aria-current="page"' if en else ''}>English</a></li></ul></nav>
 </div></header>
