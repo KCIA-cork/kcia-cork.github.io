@@ -165,3 +165,5 @@ body{font-size:16px}h1{font-size:26px}.hero h1{font-size:28px}h2{font-size:20px}
 .stack td:before{content:attr(data-label);display:block;color:var(--brown);font-size:15px;font-weight:600}
 .cols2 th,.cols2 td{padding:10px}.cols2 td:first-child,.cols2 th:first-child{overflow-wrap:normal}}
 @media print{.site-header nav,.menu-btn,.skip,.back,.side,.page-head,.account,.member .actions,.site-footer{display:none}.doc{display:block}.site-header{position:static}}
+.toc summary{min-height:44px}
+@media (max-width:360px){.logo img{width:190px}}
