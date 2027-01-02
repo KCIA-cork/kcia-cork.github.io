@@ -184,7 +184,8 @@ def markdown(text):
                 rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
                 i += 1
             # 3열 이상은 휴대폰에서 행을 세로로 쌓으므로 칸마다 이름을 붙인다
-            wide = len(rows[0]) > 2
+            short = len(rows[0]) == 3 and all(len(c) <= 20 for r in rows for c in r)
+            wide = len(rows[0]) > 2 and not short
             role = lambda r: f' role="{r}"' if wide else ""
             names = [re.sub(r"<[^>]+>", "", inline(c)) for c in rows[0]]
             label = lambda n: f' data-label="{names[n] if n < len(names) else ""}"' if wide else ""
@@ -192,7 +193,7 @@ def markdown(text):
             body = "".join(f'<tr{role("row")}>' + "".join(f'<td{label(n)}{role("cell")}>{inline(c)}</td>' for n, c in enumerate(r))
                            + "</tr>" for r in rows[2:])
             out.append(f'<div class="table" tabindex="0" role="region" aria-label="표">'
-                       f'<table class="{"stack" if wide else "cols2"}"{role("table")}>'
+                       f'<table class="{"stack" if wide else "cols3" if short else "cols2"}"{role("table")}>'
                        f'<thead{role("rowgroup")}><tr{role("row")}>{head}</tr></thead>'
                        f'<tbody{role("rowgroup")}>{body}</tbody></table></div>')
         elif LIST.match(ln):
@@ -235,6 +236,63 @@ def menu(url):
             out.append(f'<li class="has-sub"><button class="top{here}" type="button" aria-expanded="false">{name}</button>'
                        f"<ul>{sub}</ul></li>")
     return "".join(out)
+
+
+def sized(main):
+    """사진이 늦게 떠도 글이 밀리지 않도록 가로·세로 크기를 넣는다."""
+    from imgsize import size
+
+    def add(m):
+        tag = m[0]
+        src = re.search(r' src="(/[^"]+)"', tag)
+        if not src or " width=" in tag:
+            return tag
+        try:
+            w, h = size(ROOT / "static" / unquote(html.unescape(src[1])).lstrip("/"))
+        except (OSError, ValueError):
+            return tag
+        return f'<img width="{w}" height="{h}"{tag[4:]}'
+
+    return re.sub(r"<img\b[^>]*>", add, main)
+
+
+def contents(body):
+    """h2 에 이름표를 붙이고 (이름표, 제목) 목록을 돌려준다."""
+    found = []
+
+    def add(m):
+        text = html.unescape(re.sub(r"<[^>]+>", "", m[1])).strip()
+        base = re.sub(r"[^\w]+", "-", text).strip("-") or "part"
+        key, n = base, 2
+        while any(k == key for k, _ in found):
+            key, n = f"{base}-{n}", n + 1
+        found.append((key, text))
+        return f'<h2 id="{key}">{m[1]}</h2>'
+
+    return re.sub(r"<h2>(.*?)</h2>", add, body, flags=re.S), found
+
+
+def frame(url, body, cls="", lang="ko", toc=True):
+    """하위 페이지 본문. 왼쪽에 같은 묶음 메뉴와 목차를 둔다."""
+    group, items = next(((n, t) for n, t in NAV if not isinstance(t, str) and any(url.startswith(u) for _, u in t)), ("", []))
+    side = ""
+    if items:
+        exact = any(url == u for _, u in items)
+        links = "".join(
+            f'<li><a href="{u}"{" aria-current=page" if url == u else " class=here" if not exact and url.startswith(u) else ""}>{n}</a></li>'
+            for n, u in items)
+        side = f'<nav class="side-menu" aria-label="{group} 메뉴"><p>{group}</p><ul>{links}</ul></nav>'
+    if toc:
+        marked, found = contents(body)
+        if len(found) >= 3:
+            body = marked
+            label = "On this page" if lang == "en" else "이 페이지 내용"
+            side += (f'<details class="toc" open><summary>{label}</summary><ul>'
+                     + "".join(f'<li><a href="#{k}">{esc(t)}</a></li>' for k, t in found) + "</ul></details>")
+    cls = f"prose {cls}".strip()
+    if not side:
+        return f'<div class="wrap {cls}">{body}</div>'
+    return f'<div class="wrap doc"><div class="side">{side}</div><article class="{cls}">{body}</article></div>'
 
 
 def member_config(site):
@@ -304,11 +362,11 @@ def layout(site, url, title, desc, main, lang="ko", image=None, noindex=False, c
 <nav id="menu" aria-label="주 메뉴"><ul class="menu">{menu(url)}<li><a class="top" href="/en/" lang="en"{' aria-current="page"' if en else ''}>English</a></li></ul></nav>
 </div></header>
 <main id="main" tabindex="-1">
-{main}
+{sized(main)}
 </main>
 <footer class="site-footer"><div class="wrap foot">
 <img src="/images/logo-white.png" width="{site['_logow'][0]}" height="{site['_logow'][1]}" alt="사단법인 한국코르크산업협회" loading="lazy">
-<address>{esc(site['address'])}<br>전화 <a href="tel:{esc(site['phone'])}">{esc(site['phone'])}</a> · 팩스 {esc(site['fax'])} · 이메일 <a href="mailto:{esc(site['email'])}">{esc(site['email'])}</a><br>협회장 {esc(site['chair'])} · 사업자등록번호 {esc(site['biz_no'])}</address>
+<address>{esc(site['address'])}<br><span>전화 <a href="tel:{esc(site['phone'])}">{esc(site['phone'])}</a></span> <span>팩스 {esc(site['fax'])}</span> <span>이메일 <a href="mailto:{esc(site['email'])}">{esc(site['email'])}</a></span><br>협회장 {esc(site['chair'])} · 사업자등록번호 {esc(site['biz_no'])}</address>
 <p><a href="/privacy/">개인정보처리방침</a></p>
 <p class="copy">© {esc(site['name_en'])}</p>
 </div></footer>
@@ -417,19 +475,40 @@ def home(site, posts):
     h = site["home"]
     works = "".join(f"<li><h3>{esc(w['title'])}</h3><p>{esc(w['text'])}</p></li>" for w in h["works"])
     links = "".join(f'<li><a href="{safe_url(l["url"])}" target="_blank" rel="noopener">{esc(l["name"])}</a></li>' for l in site["links"])
+    files = ""
+    for stem, label in (("join", "입회신청서"), ("certification", "인증 신청서")):
+        meta, _ = read_entry(ROOT / f"content/pages/{stem}.md")
+        for href, _, kind, _, external in file_items(meta.get("files"))[:1]:
+            files += f'<a class="btn line" href="{href}"{file_attr(external)}>{label} 내려받기{f" ({kind})" if kind else ""}</a>'
+    paths = "".join(
+        f'<li><a href="{u}"><b>{esc(t)}</b><span>{esc(d)}</span><em>{b}</em></a></li>' for u, t, d, b in (
+            ("/members/join/", h["join_title"], h["join_text"], "가입 안내 보기"),
+            ("/certification/", h["cert_title"], h["cert_text"], "신청 절차 확인하기"),
+            ("/cork/", "코르크 이야기", "코르크의 수확 방식과 껍질의 재생, 탄소 저장을 알아보세요.", "코르크 알아보기")))
+    story = "".join(
+        f'<li><figure><img src="/images/{img}" alt="{alt}" loading="lazy">{f"<figcaption>{cap}</figcaption>" if cap else ""}</figure>'
+        f'<p class="step">{step}</p><h3>{title}</h3><p>{text}</p></li>' for img, alt, cap, step, title, text in (
+            ("story-harvest.jpg", "껍질을 벗겨 낸 코르크참나무와 주변 숲 (모로코 현장)", "", "수확", "나무는 베지 않고 껍질만",
+             "코르크는 코르크참나무와 굴참나무의 껍질에서 얻습니다. 껍질을 거둔 뒤 약 9~10년이 지나면 비슷한 두께로 다시 자랍니다."),
+            ("story-stock.jpg", "야적장에 쌓아 둔 수확한 코르크 껍질", "", "원료", "거둔 껍질을 한곳에",
+             "수확한 껍질은 야적장에 모아 쌓아 둡니다. 이 껍질이 코르크 제품의 원료가 됩니다."),
+            ("story-lay.jpg", "교육 실습에서 코르크 알갱이 바닥재를 펴 바르는 모습", "교육 실습 장면", "시공", "바닥에 펴 바르는 실습",
+             "코르크 알갱이 바닥재는 바닥에 펴 발라 시공합니다. 사진은 시공 방법을 익히는 교육 실습 장면입니다.")))
     return f"""<section class="hero">
 <div class="hero-text"><p class="eyebrow">사단법인 한국코르크산업협회</p><h1>{esc(h['title']).replace(chr(10), '<br>')}</h1><p class="lead">{esc(h['lead'])}</p>
 <p class="actions"><a class="btn" href="/members/join/">회원 가입 안내</a><a class="btn line" href="/certification/">단체표준인증 안내</a></p></div>
 <img src="/images/hero.jpg" width="1600" height="1200" alt="껍질을 벗겨 붉은 속살이 드러난 코르크참나무 줄기와 그 뒤로 이어진 숲" fetchpriority="high">
 </section>
-<section class="wrap block"><h2>협회가 하는 일</h2><ul class="works">{works}</ul><p><a class="more" href="/about/business/">주요 사업 자세히 보기</a></p></section>
+<nav class="wrap paths" aria-label="방문자별 바로가기"><ul>{paths}</ul></nav>
 <section class="wrap block news home-news">
 <div><h2>공지사항</h2>{post_list(posts['notice'][:4])}<p><a class="more" href="/notice/">공지사항 전체 보기</a></p></div>
 <div><h2>산업동향</h2>{post_list(posts['trends'][:4])}<p><a class="more" href="/trends/">산업동향 전체 보기</a></p></div>
 </section>
-<section class="tint"><div class="wrap block ctas">
-<div><h2>{esc(h['join_title'])}</h2><p>{esc(h['join_text'])}</p><p><a class="btn" href="/members/join/">가입 자격과 절차 보기</a></p></div>
-<div><h2>{esc(h['cert_title'])}</h2><p>{esc(h['cert_text'])}</p><p><a class="btn line" href="/certification/">인증 신청 방법 보기</a></p></div>
+<div class="tint"><section class="wrap block story"><h2>코르크는 나무껍질에서 시작합니다</h2><ol>{story}</ol></section></div>
+<section class="wrap block"><h2>협회가 하는 일</h2><ul class="works">{works}</ul><p><a class="more" href="/about/business/">주요 사업 자세히 보기</a></p></section>
+<section class="tint contact"><div class="wrap">
+<div><h2>문의하기</h2><p>전화 <a href="tel:{esc(site['phone'])}">{esc(site['phone'])}</a><br>이메일 <a href="mailto:{esc(site['email'])}">{esc(site['email'])}</a></p></div>
+<p class="actions">{files}</p>
 </div></section>
 <nav class="wrap related" aria-label="관련 기관"><h2>관련 기관</h2><ul>{links}</ul></nav>"""
 
@@ -503,16 +582,16 @@ def build():
         img = f'<img class="figure" src="{esc(m["image"])}" alt="{esc(m.get("image_alt", ""))}">' if m.get("image") else ""
         inner = img + markdown(body) + (SPECIAL[m["special"]](site) if m.get("special") else "") + files_html(m.get("files"))
         page(url, m["title"], m["description"], head(m["title"], m.get("lead", ""), crumb_for(url), page_actions(site, p.stem, m, body))
-             + f'<article class="wrap prose {esc(p.stem)}">{inner}</article>', lang=lang)
+             + frame(url, inner, esc(p.stem), lang), lang=lang)
 
     for b, name in BOARDS.items():
         page(f"/{b}/", name, site["board_descriptions"][b],
              head(name, "", crumb_for(f"/{b}/"))
-             + f'<div class="wrap prose wide">{resource_list(posts[b]) if b == "resources" else post_list(posts[b])}</div>')
+             + frame(f"/{b}/", resource_list(posts[b]) if b == "resources" else post_list(posts[b]), "wide", toc=False))
         for p in posts[b]:
             text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", markdown(p["body"]))).strip()
             main = (f'<div class="page-head"><div class="wrap"><p class="crumb">{name}</p><h1>{esc(p["title"])}</h1><p>{fdate(p["date"])}</p></div></div>'
-                    f'<article class="wrap prose">{markdown(p["body"])}{files_html(p.get("files"))}<p class="back"><a class="btn line" href="/{b}/">목록으로</a></p></article>')
+                    + frame(p["url"], f'{markdown(p["body"])}{files_html(p.get("files"))}<p class="back"><a class="btn line" href="/{b}/">목록으로</a></p>'))
             page(p["url"], p["title"], html.unescape(text)[:110] or p["title"], main)
 
     if member:

@@ -84,6 +84,41 @@ class Site(unittest.TestCase):
         if "members/area/index.html" not in self.docs:
             self.assertFalse((OUT / "member.js").exists())
 
+    def test_home_sections_in_order(self):
+        v = self.docs["index.html"]
+        marks = ['class="hero"', 'class="wrap paths"', "home-news", 'class="wrap block story"', 'class="works"', 'class="tint contact"', 'class="wrap related"']
+        at = [v.index(m) for m in marks]
+        self.assertEqual(at, sorted(at))
+        for f in ("story-harvest.jpg", "story-stock.jpg", "story-lay.jpg"):
+            self.assertIn(f, v)
+        self.assertIn("교육 실습 장면", v)
+        self.assertIn("membership-application-2026", v)
+        self.assertIn("certification-application", v)
+
+    def test_images_reserve_space(self):
+        bad = [(k, a.get("src")) for k, v in self.real.items() for t, a in Doc(v).tags
+               if t == "img" and not (a.get("width") and a.get("height"))]
+        self.assertEqual(bad, [])
+
+    def test_long_pages_have_contents(self):
+        for k in ("certification/index.html", "certification/rules/index.html"):
+            tags = Doc(self.docs[k]).tags
+            ids = {a["id"] for t, a in tags if t == "h2" and a.get("id")}
+            links = {unquote(a["href"][1:]) for t, a in tags if t == "a" and a.get("href", "").startswith("#") and a["href"] != "#main"}
+            with self.subTest(k):
+                self.assertGreaterEqual(len(ids), 3)
+                self.assertEqual(links, ids)
+
+    def test_group_pages_have_side_menu(self):
+        for k in ("about/greeting/index.html", "members/join/index.html", "notice/index.html"):
+            with self.subTest(k):
+                self.assertIn('class="side-menu"', self.docs[k])
+        self.assertNotIn('class="side-menu"', self.docs["index.html"])
+
+    def test_short_three_column_table_stays_a_table(self):
+        v = self.docs["certification/rules/index.html"]
+        self.assertIn('class="cols3"', v)
+
     def test_sitemap(self):
         locs = re.findall("<loc>https://cork.or.kr(.*?)</loc>", (OUT / "sitemap.xml").read_text(encoding="utf-8"))
         self.assertTrue(locs and all(exists(u) for u in locs))

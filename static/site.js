@@ -4,10 +4,13 @@
   function closeAll(except) {
     tops.forEach(function (b) { if (b !== except) b.setAttribute('aria-expanded', 'false'); });
   }
+  var toc = document.querySelector('.toc');
+  if (toc && window.matchMedia('(max-width: 900px)').matches) toc.removeAttribute('open');
   btn.addEventListener('click', function () {
     var open = btn.getAttribute('aria-expanded') !== 'true';
     btn.setAttribute('aria-expanded', open);
     nav.classList.toggle('open', open);
+    btn.textContent = open ? '닫기' : '메뉴';
   });
   tops.forEach(function (b) {
     b.addEventListener('click', function () {
